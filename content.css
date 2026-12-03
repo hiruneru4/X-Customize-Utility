@@ -205,6 +205,13 @@ html[data-xdt-square="1"] :is([data-testid="conversation"], [data-testid="DMDraw
 .xdt-pop .xdt-erp a { display: block; padding: 2px 0; font-size: 11px; font-weight: 400; color: #1d9bf0; word-break: break-all; }
 .xdt-pop .xdt-erp a:hover { background: none; text-decoration: underline; }
 .xdt-pop .xdt-erp a .xdt-negr { color: inherit; opacity: .7; }
+.xdt-pop { max-height: calc(100vh - 16px); overflow-y: auto; }
+.xdt-pop .xdt-fold > summary { margin-top: 6px; font-size: 12px; opacity: .65; cursor: pointer; user-select: none; list-style: none; }
+.xdt-pop .xdt-fold > summary::-webkit-details-marker { display: none; }
+.xdt-pop .xdt-fold > summary::before { content: '▶'; display: inline-block; width: 1.2em; font-size: 9px; transition: transform .15s; }
+.xdt-pop .xdt-fold[open] > summary::before { transform: rotate(90deg); }
+.xdt-pop .xdt-fold > summary:hover { opacity: .9; }
+.xdt-pop .xdt-fold[open] > summary { margin-bottom: 2px; }
 
 /* ===== 背景色・背景画像・文字色・中央列の幅 ===== */
 /* 壁紙は最背面の固定レイヤー。--xdt-tint は、選んだ色を色の濃さぶんだけテーマ地色に混ぜたパネルの色 */

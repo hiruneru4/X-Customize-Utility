@@ -1507,6 +1507,7 @@
     const total = Math.round((rp * 0.4 + ep * 0.6) * (1 - 0.5 * sr) * (1 - 0.3 * nr) * (flags.length ? 0.6 : 1));
     return { ratio, avg, n: ers.length, rs, flags, rp, ep, sr, negs, negN, negOf: recent.length, nr, total };
   }
+  const acctFoldOpen = {};
   function showAcctPop(rect, name) {
     const m = acctMetrics(name);
     if (!m) return showPop(rect, '<div class="xdt-erp"><b>アカウントスコア</b><small>データ未取得</small></div>', 280);
@@ -1517,17 +1518,20 @@
       { label: '制限シグナル', pct: Math.min(100, m.flags.length * 40), text: `${m.flags.length}件` },
       { label: 'ネガティブ減点', pct: m.nr * 100, text: m.negOf ? `${m.negN}/${m.negOf}件` : '—' },
     ], '表示中のタブで読み込まれたポストの最新10件(センシティブ率は最新5件)から計算します。Xの公開コード(2026-12-02 版)の考え方(エンゲージメント予測の重み付き和、ラベルによる配信抑制、直近5件中3件のセンシティブでラベル化、いいね50以上でリポスト÷いいねが7%超のポストのおすすめ減点)を参考にした推定値で、実スコアは非公開です。');
+    // 該当ポストの一覧(折りたたみ。初回はたたんだ状態で、開閉はページを開いている間は覚えておく)
+    const fold = (key, title, links) => `<details class="xdt-erp xdt-fold" data-fold="${key}"${acctFoldOpen[key] ? ' open' : ''}><summary>${title}</summary>${links}</details>`;
     // どのポストでセンシティブを検出したか
     if (m.rs.ids && m.rs.ids.length) {
-      html += `<div class="xdt-erp"><small>センシティブを検出したポスト(${m.rs.k}/${m.rs.n}件)</small>` +
-        m.rs.ids.map((id) => `<a href="https://x.com/i/status/${id}" target="_blank" rel="noopener noreferrer">https://x.com/i/status/${id}</a>`).join('') + '</div>';
+      html += fold('sens', `センシティブを検出したポスト(${m.rs.k}/${m.rs.n}件)`,
+        m.rs.ids.map((id) => `<a href="https://x.com/i/status/${id}" target="_blank" rel="noopener noreferrer">https://x.com/i/status/${id}</a>`).join(''));
     }
     // どのポストがネガティブ減点の条件に該当したか
     if (m.negs.length) {
-      html += `<div class="xdt-erp"><small>ネガティブ減点に該当したポスト(${m.negN}/${m.negOf}件)</small>` +
-        m.negs.map((x) => `<a href="https://x.com/i/status/${x.id}" target="_blank" rel="noopener noreferrer" title="リポスト÷いいね ${(x.ratio * 100).toFixed(1)}%(7%超で減点)">https://x.com/i/status/${x.id} <span class="xdt-negr">(${(x.ratio * 100).toFixed(1)}%)</span></a>`).join('') + '</div>';
+      html += fold('neg', `ネガティブ減点に該当したポスト(${m.negN}/${m.negOf}件)`,
+        m.negs.map((x) => `<a href="https://x.com/i/status/${x.id}" target="_blank" rel="noopener noreferrer" title="リポスト÷いいね ${(x.ratio * 100).toFixed(1)}%(7%超で減点)">https://x.com/i/status/${x.id} <span class="xdt-negr">(${(x.ratio * 100).toFixed(1)}%)</span></a>`).join(''));
     }
     showPop(rect, html, 340);
+    document.querySelectorAll('.xdt-pop details.xdt-fold').forEach((d) => d.addEventListener('toggle', () => { acctFoldOpen[d.dataset.fold] = d.open; }));
   }
 
   function profSens(u) {
