@@ -324,9 +324,10 @@
     const html = (r1.length ? `<div class="xdt-row">${r1.join('')}</div>` : '') + (r2.length ? `<div class="xdt-row">${r2.join('')}</div>` : '');
     if (!html) { if (box) box.remove(); return; }
     if (!box) { box = document.createElement('div'); box.className = 'xdt-tbadges'; group.parentElement.insertBefore(box, group); }
-    // 実際に表示する行数ぶんの高さを常に明示指定する(高さ'' のままだとXのflexレイアウト内で
-    // 箱が潰れてチップが overflow:hidden で隠れ、「問題があっても表示されない/表示が崩れる」原因になる)
-    box.style.height = ((r1.length ? 1 : 0) + (r2.length ? 1 : 0)) * 24 + 'px';
+    // 高さは中身(行数ぶん)に合わせて自動。flex:none / flex-shrink:0 (content.css) で
+    // Xのflexレイアウト内でも潰れないため、固定の height は指定しない。
+    // 固定値(行数×24px)は実際の行の高さ(22px)より大きく、設定を変えた時に余白ができる原因だった。
+    if (box.style.height) box.style.removeProperty('height');
     if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
   }
 
@@ -1646,8 +1647,12 @@
     processCopyButtons(name);
     const u = users.get(lower);
     processRelIndicator(name, u);
-    // 相互フォローのときはフォロー解除(フォロー中)ボタンを隠す
-    const unf = document.querySelector('[data-testid="primaryColumn"] [data-testid$="-unfollow"]');
+    // 相互フォローのときはプロフィール上部の「フォロー中」ボタンだけを隠す。
+    // primaryColumn 内には /following・/followers 等の一覧(UserCell)やホバーカード・
+    // ポスト(article)にも同種のボタンがあるため、それらは除外してヘッダーのボタンだけに限定する
+    // (以前は最初の -unfollow を無条件に拾ってしまい、一覧の他人のボタンまで消していた)。
+    const unf = Array.from(document.querySelectorAll('[data-testid="primaryColumn"] [data-testid$="-unfollow"]'))
+      .find((b) => !b.closest('[data-testid="UserCell"],article,[data-testid="HoverCard"]'));
     if (unf) unf.classList.toggle('xdt-gone', !!(S.hideUnfollowMutual && u && u.following === true && u.followedBy === true));
     if (S.autoProfileCheck && S.profShadow && !S.safeMode) XDT.runSearchBan(name, false);
     // 統計は手動で追加したアカウントのみ記録(プロフィールの表示設定ER一覧/増減には依存しない)。
