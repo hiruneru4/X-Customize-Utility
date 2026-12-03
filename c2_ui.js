@@ -1503,9 +1503,9 @@
     const rp = ratio == null ? 0 : Math.min(100, Math.log10(ratio + 1) * 50), ep = avg == null ? 0 : Math.min(100, avg * 10);
     const sr = rs.n ? rs.k / rs.n : 0;
     // ネガティブ減点(2026-12 追加)の条件に該当するポストの割合(最新10件・リポスト除く)
-    const recent = mine.slice(0, 10), negN = recent.filter((t) => XDT.negDemote(t)).length, nr = recent.length ? negN / recent.length : 0;
+    const recent = mine.slice(0, 10), negs = recent.map((t) => { const d = XDT.negDemote(t); return d && { id: t.id, ratio: d.ratio }; }).filter(Boolean), negN = negs.length, nr = recent.length ? negN / recent.length : 0;
     const total = Math.round((rp * 0.4 + ep * 0.6) * (1 - 0.5 * sr) * (1 - 0.3 * nr) * (flags.length ? 0.6 : 1));
-    return { ratio, avg, n: ers.length, rs, flags, rp, ep, sr, negN, negOf: recent.length, nr, total };
+    return { ratio, avg, n: ers.length, rs, flags, rp, ep, sr, negs, negN, negOf: recent.length, nr, total };
   }
   function showAcctPop(rect, name) {
     const m = acctMetrics(name);
@@ -1521,6 +1521,11 @@
     if (m.rs.ids && m.rs.ids.length) {
       html += `<div class="xdt-erp"><small>センシティブを検出したポスト(${m.rs.k}/${m.rs.n}件)</small>` +
         m.rs.ids.map((id) => `<a href="https://x.com/i/status/${id}" target="_blank" rel="noopener noreferrer">https://x.com/i/status/${id}</a>`).join('') + '</div>';
+    }
+    // どのポストがネガティブ減点の条件に該当したか
+    if (m.negs.length) {
+      html += `<div class="xdt-erp"><small>ネガティブ減点に該当したポスト(${m.negN}/${m.negOf}件)</small>` +
+        m.negs.map((x) => `<a href="https://x.com/i/status/${x.id}" target="_blank" rel="noopener noreferrer" title="リポスト÷いいね ${(x.ratio * 100).toFixed(1)}%(7%超で減点)">https://x.com/i/status/${x.id} <span class="xdt-negr">(${(x.ratio * 100).toFixed(1)}%)</span></a>`).join('') + '</div>';
     }
     showPop(rect, html, 340);
   }
