@@ -37,7 +37,7 @@
     fromButton: true, copyName: true, copyScreen: true, profSensitive: true, profShadow: true, hideUnfollowMutual: false, acctScore: true,
     autoProfileCheck: true, forceFollowing: false, mediaMergeTabs: false, relIndicator: true,
     // ポスト判定
-    tweetSensitive: true, tweetShadow: true, tweetSearchBan: true, tweetRecommend: true, onlyProblem: false, relationChip: true,
+    tweetSensitive: true, tweetShadow: true, tweetRecommend: true, onlyProblem: false, relationChip: true,
     // ポスト拡張 (off | below | menu)
     reactPlace: 'below', erPlace: 'below', dlPlace: 'below', bookmarkCount: true,
     shareCheck: true, appealMenu: true, muteKeyword: true, replySort: 'off', followSort: 'off',
@@ -717,6 +717,23 @@
       : { state: 'bad', value: 'あり', detail: '検索候補に出ません(サジェストバン。新規/フォロワーが少ないアカウントでも出ない場合があります)' };
   };
 
+  // スクリーンネーム → ユーザーID(数字)。対応表(users / idMap)に無ければ、検索候補APIで完全一致するユーザーを探す
+  XDT.resolveUserId = async (name) => {
+    const h = String(name || '').replace(/^@/, '').trim(), lower = h.toLowerCase();
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(h)) return null;
+    const u = users.get(lower);
+    if (u && u.id) return String(u.id);
+    if (idMap[lower]) return String(idMap[lower]);
+    const q = new URLSearchParams({ q: h, src: 'search_box', result_type: 'users' });
+    const r = await tfetch(`${location.origin}/i/api/1.1/search/typeahead.json?${q}`, { credentials: 'include', headers: apiHeaders() });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const hit = (j.users || []).find((x) => (x.screen_name || '').toLowerCase() === lower);
+    const id = hit && hit.id_str; // 数値の id は桁あふれするので id_str のみ使う
+    if (id) XDT.noteId(h, id);
+    return id || null;
+  };
+
   XDT.checkSearchBan = async (name, allowFrame) => {
     const lower = name.toLowerCase(), u = users.get(lower), self = isSelf(name);
     if (u && u.protected) return { state: 'unk', value: '非公開', skip: true, detail: '非公開アカウントです' };
@@ -805,7 +822,19 @@
     if (n.indexOf('ABUSIVE') !== -1 || n.indexOf('HATE') !== -1) return '表示制限';
     if (n === 'READONLY') return '投稿・操作制限';
     if (n === 'COMPROMISED') return '乗っ取り疑い';
+    if (n.indexOf('NEGATIVESENTIMENT') !== -1) return 'ネガティブ感情(おすすめの順位付けに渡される)';
     return '';
+  };
+  // ネガティブ減点(公開コード 2026-12-02 版で追加: vm-ranker/scoring/negativity_demotion.rs)。
+  // フォロー外(非フォロワー)へのおすすめで、いいね50以上かつ「リポスト÷いいね」が0.07を超えるポストはスコアを×0.3。
+  // (もう一つの条件「リンクを開く予測が上位35件の中央値の1.5倍超」は予測値のため算出できない)
+  // 機能スイッチで有効化される仕組みで、公開コードの既定値は無効。本番で有効かは公開されていない。
+  XDT.NEG_DEMOTE = { minLikes: 50, ratio: 0.07, mult: 0.3 };
+  XDT.negDemote = (rec) => {
+    const c = rec && !rec.rt && rec.counts;
+    if (!c || !(c.like >= XDT.NEG_DEMOTE.minLikes) || c.repost == null) return null;
+    const ratio = c.repost / c.like;
+    return ratio > XDT.NEG_DEMOTE.ratio ? { ratio, like: c.like, repost: c.repost } : null;
   };
   // 検索Ban / サジェストバン を統合した総合状態(プロフィール・ポスト共通): [state, value, title]
   XDT.accountFlags = (u) => {

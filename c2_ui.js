@@ -86,9 +86,9 @@
     return `<span class="${c}" title="${esc(title || '')}">${inner}</span>`;
   }
   const bad = (st) => st === 'bad' || st === 'warn';
-  // 異議申し立て画面(X公式)を新しいタブで開く。対象は自分のポストのみ(ユーザーIDはログイン中のもの)
-  function openAppeal(id) {
-    const url = XDT.appealUrl(id, XDT.myId());
+  // 異議申し立て画面(X公式)を新しいタブで開く。uid を省略したときはログイン中のユーザーID
+  function openAppeal(id, uid) {
+    const url = XDT.appealUrl(id, uid || XDT.myId());
     if (url) window.open(url, '_blank', 'noopener');
   }
   const SENS_JA = { adult_content: '成人向け', graphic_violence: '暴力的', other: 'その他' };
@@ -114,7 +114,15 @@
   }
   // おすすめ配信の判定を強化: 取得元の種類(injectionType)・ソーシャル文脈・HomeTimeline/おすすめ検索の各シグナルから推定
   const RECO_INJ = /Rank|Recommend|ForYou|Discover|WhoToFollow|Nux|Suggest|Trends|CommunityToJoin|Organic/i;
+  // おすすめ判定 + ネガティブ減点(2026-12-02 版の公開コードで追加)の条件に該当するかを付け加える
   function tweetReco(rec, ctx) {
+    const res = tweetRecoBase(rec, ctx), nd = XDT.negDemote(rec);
+    if (!nd) return res;
+    const note = `ネガティブ減点の条件に該当(いいね${nd.like}件・リポスト÷いいね ${(nd.ratio * 100).toFixed(1)}% > 7%): フォロー外へのおすすめでスコアが×0.3になる可能性があります(2026年12月の公開コードで追加。Xが有効にしている場合のみ)`;
+    if (res[0] === 'bad' || res[0] === 'info') return [res[0], res[1], res[2] + ' / ' + note];
+    return ['warn', '減点注意', note + (res[2] ? ' / ' + res[2] : '')];
+  }
+  function tweetRecoBase(rec, ctx) {
     if (!rec) return ['unk', '不明', 'データ未取得'];
     const u = usersById.get(rec.authorId), fol = u && u.following === true, mine = rec.authorId === XDT.myId();
     const m = rec.meta || {}, inj = m.injectionType || '', soc = m.socialText || m.socialType || '';
@@ -263,18 +271,6 @@
     return ['ok', 'なし', 'ラベル・フラグ・検索Banは検出されていません' + (sOk ? '' : '(検索系は未確認)') + note];
   }
   // ポスト単位の From検索 結果: 個別の確認結果 → 投稿者の from:検索結果(最新20件)に含まれるか、の順
-  function tweetFromState(rec, info, ps, tr) {
-    if (tr && tr.state) return tr;
-    if (ps && ps.ids && ps.ids.length && !(rec && rec.rt)) {
-      let min = BigInt(ps.ids[0]);
-      for (const x of ps.ids) if (BigInt(x) < min) min = BigInt(x);
-      if (BigInt(info.id) >= min) {
-        if (ps.ids.indexOf(info.id) !== -1) return { state: 'ok', value: '正常', detail: 'from:検索の結果にこのポストが含まれています' };
-        if (Date.now() - XDT.snowTime(info.id) > 10 * 60e3) return { state: 'warn', value: '要確認', detail: 'このポストだけ from:検索の最新結果に出ていません(検索から除外されている可能性。クリックで再確認)' };
-      }
-    }
-    return null;
-  }
   // 自分との関係: タイムラインでは名前の隣の「時間/日付」の右、ポスト詳細では名前(認証マークがあればその右)
   function processRelInline(a, rec, info) {
     let span = a.querySelector('.xdt-relb');
@@ -296,7 +292,7 @@
   function renderTweetBadges(a, info, rec, ctx) {
     let box = a.querySelector('.xdt-tbadges');
     const op = S.onlyProblem;
-    const row1On = S.tweetSensitive || S.tweetShadow || S.tweetSearchBan;
+    const row1On = S.tweetSensitive || S.tweetShadow;
     const row2On = S.tweetRecommend || S.erPlace === 'below' || S.reactPlace === 'below' || S.dlPlace === 'below' || S.notInterested;
     const group = getGroup(a);
     if (!group || !group.parentElement) return; // 再描画の途中は触らない(表示を消さない)
@@ -309,16 +305,11 @@
     // 1行目: センシティブ / シャドウバン / サジェストバン / From検索
     if (S.tweetSensitive) {
       const [st, v, t] = tweetSens(rec);
-      // 自分のポストでセンシティブ判定ありなら、クリックで異議申し立て画面を開く
+      // ログイン中のアカウントのポストでセンシティブ判定ありなら、クリックで異議申し立て画面を開く(申し立てできるのは投稿者本人のみ)
       const ap = S.appealMenu && mine && st === 'bad';
-      if (!op || bad(st)) r1.push(ap ? chip('xdt-w1', 'センシティブ', st, v, t + ' / クリックで異議申し立て画面を開きます', 'appeal', { id: info.id }) : chip('xdt-w1', 'センシティブ', st, v, t));
+      if (!op || bad(st)) r1.push(ap ? chip('xdt-w1 xdt-appeal', 'センシティブ', st, v + ' ⚖️', t + ' / クリックで異議申し立て画面を開きます', 'appeal', { id: info.id, uid: rec.authorId }) : chip('xdt-w1', 'センシティブ', st, v, t));
     }
     if (S.tweetShadow) { const [st, v, t] = shadowOverall(u, ps, pg); if (!op || bad(st)) r1.push(chip('xdt-w2', 'シャドウバン', st, v, t)); if (XDT.recordShadow && u && u.name && (st === 'bad' || st === 'ok')) XDT.recordShadow(u.name, st === 'bad'); }
-    if (S.tweetSearchBan) {
-      const fs = tweetFromState(rec, info, ps, tr);
-      const [st, v, t] = resChip('', '', fs || tr, ps && ps.state && ps.state !== 'unk' ? [ps.state, ps.value, 'アカウント全体: ' + ps.detail] : null, 1, null, 'クリックでこのポストの検索結果ページを開きます');
-      if ((st === 'ok' || st === 'bad' || st === 'warn') && (!op || bad(st))) r1.push(chip('xdt-w4', 'ポストの検索', st, disp(st, v), t, 'tsb', { id: info.id, author: info.author }));
-    }
     // 2行目: おすすめ / ER / 反応 / 保存 / 関係
     if (S.tweetRecommend) { const [st, v, t] = tweetReco(rec, ctx); r2.push(chip('xdt-w5', 'おすすめ', st, v, t)); }
     if (S.erPlace === 'below') {
@@ -1135,20 +1126,14 @@
   }
 
   /* ---- 読み込み時の自動判定(画面内のポスト投稿者。検索は15分あたり30件まで) ---- */
-  let autoCount = 0, autoCountT = 0, autoReset = Date.now();
+  let autoCount = 0, autoReset = Date.now();
   function autoChecks(a, info) {
-    if (S.safeMode || !S.autoProfileCheck || !(S.tweetShadow || S.tweetSearchBan)) return;
+    if (S.safeMode || !S.autoProfileCheck || !S.tweetShadow) return;
     const r = a.getBoundingClientRect();
     if (r.bottom < -200 || r.top > innerHeight + 500) return;
-    if (Date.now() - autoReset > 15 * 60e3) { autoCount = 0; autoCountT = 0; autoReset = Date.now(); }
+    if (Date.now() - autoReset > 15 * 60e3) { autoCount = 0; autoReset = Date.now(); }
     const au = info.author.toLowerCase();
-    if (!results.has('ps:' + au) && (S.tweetShadow || S.tweetSearchBan) && autoCount < 30) { autoCount++; XDT.runSearchBan(info.author, false); }
-    if (S.tweetSearchBan && !results.has('t:' + info.id)) {
-      // 投稿者の検索結果の範囲で判定できないポストだけ、裏でポスト単位の検索チェックを実行(15分あたり40件まで)
-      const rec = tweets.get(info.id), ps = results.get('ps:' + au);
-      const onDetail = new RegExp('/status/' + info.id + '(/|$)').test(location.pathname);
-      if (!(rec && rec.rt) && ((ps && !ps.running && !tweetFromState(rec, info, ps, null) && autoCountT < 40) || onDetail)) { autoCountT++; XDT.runTweetSearch(info.id, info.author); }
-    }
+    if (!results.has('ps:' + au) && autoCount < 30) { autoCount++; XDT.runSearchBan(info.author, false); }
   }
 
   /* ============================ 星 / 非表示ルール ============================ */
@@ -1323,7 +1308,6 @@
           if (S.reactPlace === 'menu') adds.push(['💬', 'ポストへの反応', 'react', d]);
           if (S.erPlace === 'menu') { const e = erInfo(rec); adds.push(['📊', 'エンゲージメント率' + (e ? ' ' + e.er.toFixed(2) + '%' : ' —'), 'er', d]); }
           if (S.dlPlace === 'menu') adds.push(['📥', 'メディアを保存する', 'mdl', d]);
-          if (S.appealMenu && mine === '1') adds.push(['⚖️', 'センシティブ判定に異議申し立て', 'appeal', d]);
         } else if (kind === 'share' && S.shareCheck) adds.push(['🔎', 'ポストの検索チェック', 'scheck', d]);
       }
       let last = unit;
@@ -1518,8 +1502,10 @@
     const flags = XDT.accountFlags(u);
     const rp = ratio == null ? 0 : Math.min(100, Math.log10(ratio + 1) * 50), ep = avg == null ? 0 : Math.min(100, avg * 10);
     const sr = rs.n ? rs.k / rs.n : 0;
-    const total = Math.round((rp * 0.4 + ep * 0.6) * (1 - 0.5 * sr) * (flags.length ? 0.6 : 1));
-    return { ratio, avg, n: ers.length, rs, flags, rp, ep, sr, total };
+    // ネガティブ減点(2026-12 追加)の条件に該当するポストの割合(最新10件・リポスト除く)
+    const recent = mine.slice(0, 10), negN = recent.filter((t) => XDT.negDemote(t)).length, nr = recent.length ? negN / recent.length : 0;
+    const total = Math.round((rp * 0.4 + ep * 0.6) * (1 - 0.5 * sr) * (1 - 0.3 * nr) * (flags.length ? 0.6 : 1));
+    return { ratio, avg, n: ers.length, rs, flags, rp, ep, sr, negN, negOf: recent.length, nr, total };
   }
   function showAcctPop(rect, name) {
     const m = acctMetrics(name);
@@ -1529,7 +1515,8 @@
       { label: '平均ER', pct: m.ep, text: m.avg == null ? '—' : `${m.avg.toFixed(2)}% (${m.n}件)` },
       { label: 'センシティブ率', pct: m.sr * 100, text: m.rs.n ? `${m.rs.k}/${m.rs.n}件` : '—' },
       { label: '制限シグナル', pct: Math.min(100, m.flags.length * 40), text: `${m.flags.length}件` },
-    ], '表示中のタブで読み込まれたポストの最新10件(センシティブ率は最新5件)から計算します。Xの公開コードの考え方(エンゲージメント予測の重み付き和、ラベルによる配信抑制、直近5件中3件のセンシティブでラベル化)を参考にした推定値で、実スコアは非公開です。');
+      { label: 'ネガティブ減点', pct: m.nr * 100, text: m.negOf ? `${m.negN}/${m.negOf}件` : '—' },
+    ], '表示中のタブで読み込まれたポストの最新10件(センシティブ率は最新5件)から計算します。Xの公開コード(2026-12-02 版)の考え方(エンゲージメント予測の重み付き和、ラベルによる配信抑制、直近5件中3件のセンシティブでラベル化、いいね50以上でリポスト÷いいねが7%超のポストのおすすめ減点)を参考にした推定値で、実スコアは非公開です。');
     // どのポストでセンシティブを検出したか
     if (m.rs.ids && m.rs.ids.length) {
       html += `<div class="xdt-erp"><small>センシティブを検出したポスト(${m.rs.k}/${m.rs.n}件)</small>` +
@@ -2105,7 +2092,6 @@
       if (act === 'mdl') doDownload(d.xdtId, d.xdtAuthor, lastArt && lastArt.article);
       else if (act === 'react') showReactPop(rect, d.xdtAuthor, d.xdtId, d.xdtMine === '1');
       else if (act === 'er') showErPop(rect, tweets.get(d.xdtId));
-      else if (act === 'appeal') openAppeal(d.xdtId);
       else if (act === 'scheck') {
         const r = results.get('t:' + d.xdtId);
         window.open((r && r.url) || `${location.origin}/search?q=${encodeURIComponent(XDT.tweetSearchQuery(d.xdtId, d.xdtAuthor))}&src=typed_query&f=live`, '_blank', 'noopener');
@@ -2133,14 +2119,8 @@
     e.preventDefault();
     const d = b.dataset;
     switch (d.act) {
-      case 'tsb': {
-        const r = results.get('t:' + d.id);
-        if (!r) XDT.runTweetSearch(d.id, d.author, true);
-        window.open((r && r.url) || `${location.origin}/search?q=${encodeURIComponent(XDT.tweetSearchQuery(d.id, d.author))}&src=typed_query&f=live`, '_blank', 'noopener');
-        break;
-      }
       case 'mdl': doDownload(d.id, d.author, b.closest('article')); break;
-      case 'appeal': openAppeal(d.id); break;
+      case 'appeal': openAppeal(d.id, d.uid); break;
       case 'react': showReactPop(b.getBoundingClientRect(), d.author, d.id, d.mine === '1'); break;
       case 'er': showErPop(b.getBoundingClientRect(), tweets.get(d.id)); break;
       case 'ascore': showAcctPop(b.getBoundingClientRect(), d.name); break;
@@ -2510,5 +2490,10 @@
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === 'diag') sendResponse({ api: stats.api, react: stats.react, users: users.size, tweets: tweets.size, err: stats.err, lastErr: stats.lastErr, templates: Object.keys(XDT.templates), mediaTabs: stats.mediaTabs || '', composeBtns: stats.composeBtns || '', me: { id: XDT.myId(), name: ((usersById.get(XDT.myId()) || {}).name) || blurMe || '' } });
+    // ポップアップからのスクリーンネーム → ID 変換(異議申し立てURLの自動作成・ID変換で使用)
+    if (msg && msg.type === 'resolveId') {
+      XDT.resolveUserId(msg.name).then((id) => sendResponse({ ok: !!id, id: id || null }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+      return true;
+    }
   });
 })();

@@ -7,7 +7,7 @@ const DEFAULTS = {
   hideCommunities: false, hideBusiness: false, hideAds: false, hideCreateSpace: false, hideSearchBar: false, hideTLWhoFollow: false, notifPrivacy: false, hideGetVerified: false,
   fromButton: true, copyName: true, copyScreen: true, profSensitive: true, profShadow: true, hideUnfollowMutual: false, acctScore: true,
   autoProfileCheck: true, forceFollowing: false, mediaMergeTabs: false, relIndicator: true,
-  tweetSensitive: true, tweetShadow: true, tweetSearchBan: true, tweetRecommend: true, onlyProblem: false, relationChip: true,
+  tweetSensitive: true, tweetShadow: true, tweetRecommend: true, onlyProblem: false, relationChip: true,
   reactPlace: 'below', erPlace: 'below', dlPlace: 'below', bookmarkCount: true,
   shareCheck: true, appealMenu: true, muteKeyword: true, replySort: 'off', followSort: 'off',
   composeCheck: true, moreDisplay: true, compX: true, compGoogle: false, compOpenAI: false, imageZoom: true, advSearch: true,
@@ -151,6 +151,8 @@ function uthInfo(name) {
   if (has('READONLY')) return ['閲覧専用(操作制限)', 'アカウントの投稿や操作が制限されている状態を示すラベルです。'];
   if (has('COMPROMISED')) return ['乗っ取りの疑い', 'アカウントが第三者に操作されている可能性があるときのラベルです。'];
   if (has('LOWQUALITY')) return ['低品質', '品質が低いと判定されたラベル。おすすめでの表示が抑えられます。'];
+  if (has('NEGATIVESENTIMENT')) return ['ネガティブ感情', '2026年12月に追加されたラベル。Grokによるポストの安全確認で、悲観(doom)・怒り(outrage)などの感情スコアからネガティブと判定されたポストに付きます。おすすめの順位付けに渡されます(公開コードでは、まだ順位を直接下げる処理には使われていません)。'];
+  if (has('IASREVIEWED')) return ['ブランドセーフティ審査済み', '広告の掲載先としての安全性(GARM区分)を審査したラベル。2026年12月から最も厳しい区分がスコアとして扱われます。主に広告の表示先に関わります。'];
   return ['Xの可視性ラベル', 'Xの表示のされやすさに関するラベルです。このラベルの公式な詳細定義は公開されていません。'];
 }
 // レポートの期間・ポスト数・生成日(スキーマ非依存の推定。見つからない項目は「不明」)
@@ -759,7 +761,12 @@ if ($('#idConvBtn')) $('#idConvBtn').addEventListener('click', () => {
     const map = v.idMap || {}, rev = {};
     Object.keys(map).forEach((n) => { rev[String(map[n])] = n; });
     if (/^\d{5,}$/.test(raw)) { const n = rev[raw]; if (n) renderIdConv(`ID ${raw} → @${n}`, '@' + n); else renderIdConv(`ID ${raw}: 未取得(そのプロフィールを一度開くと取得できます)`, null); }
-    else { const h = raw.replace(/^@/, ''), n = h.toLowerCase(), id = map[n]; if (id) renderIdConv(`@${h} → ID ${id}`, String(id)); else renderIdConv(`@${h}: 未取得(そのプロフィールを一度開くと取得できます)`, null); }
+    else {
+      const h = raw.replace(/^@/, ''), n = h.toLowerCase(), id = map[n];
+      if (id) { renderIdConv(`@${h} → ID ${id}`, String(id)); return; }
+      renderIdConv(`@${h}: 取得中…`, null);
+      nameToId(h).then((r) => { if (r.id) renderIdConv(`@${h} → ID ${r.id}`, r.id); else renderIdConv(`@${h}: 未取得(x.com を開いた状態でもう一度お試しください)`, null); });
+    }
   });
 });
 if ($('#idConvIn')) $('#idConvIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#idConvBtn').click(); });
@@ -911,24 +918,70 @@ if ($('#lockAdd')) $('#lockAdd').addEventListener('click', () => {
 if ($('#lockNew')) $('#lockNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#lockAdd').click(); });
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.delLock) renderLocks(); });
 
-// ---- センシティブ判定への異議申し立てURL(手動作成)。c1_core.js の XDT.appealUrl と同じ形式 ----
+// ---- センシティブ判定への異議申し立てURL(自動作成)。c1_core.js の XDT.appealUrl と同じ形式 ----
 const APPEAL_FLOW_ID = 'd490c7f6-8975-4fa7-87d0-6fbb12335235';
 const appealUrl = (tid, uid) => 'https://x.com/i/safety/report_story?source=appealtweet&report_flow_id=' + APPEAL_FLOW_ID
   + '&client_app_id=3033300&initiated_in_app=1&reported_tweet_id=' + tid + '&reported_user_id=' + uid;
-if ($('#appealMake')) {
-  // 自分のユーザーIDは、x.com を開いたときに拡張が保存したもの(me.id)を初期値にする
-  chrome.storage.local.get('me', (v) => { if (v && v.me && v.me.id && !$('#appealUser').value) $('#appealUser').value = v.me.id; });
-  const msg = (t) => { $('#appealMsg').textContent = t; };
+// スクリーンネーム → ユーザーID。対応表(idMap)に無ければ、開いている x.com のタブに問い合わせる(検索候補APIで完全一致)
+function nameToId(name) {
+  const h = String(name || '').replace(/^@/, '').trim(), lower = h.toLowerCase();
+  return new Promise((res) => {
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(h)) { res({ id: null, error: 'BAD_NAME' }); return; }
+    chrome.storage.local.get('idMap', (v) => {
+      const hit = v && v.idMap && v.idMap[lower];
+      if (hit) { res({ id: String(hit) }); return; }
+      chrome.tabs.query({ url: ['https://x.com/*', 'https://twitter.com/*'] }, (tabs) => {
+        const list = tabs || [], t = list.find((x) => x.active) || list[0];
+        if (!t) { res({ id: null, error: 'NO_TAB' }); return; }
+        chrome.tabs.sendMessage(t.id, { type: 'resolveId', name: h }, { frameId: 0 }, (r) => {
+          void chrome.runtime.lastError;
+          res(r && r.id ? { id: String(r.id) } : { id: null, error: (r && r.error) || 'NO_RESPONSE' });
+        });
+      });
+    });
+  });
+}
+const nameErr = (h, e) => e === 'NO_TAB' ? `@${h} のIDを取得できませんでした。x.com を開いた状態でもう一度お試しください。`
+  : e === 'SAFE' ? `@${h} のIDを取得できませんでした(セーフモード中は通信しません)。`
+  : `@${h} のIDが見つかりませんでした(x.com を再読み込みしてからお試しください)。`;
+if ($('#appealPost')) {
+  const msg = (t) => { $('#appealMsg').textContent = t || ''; };
   const setOut = (url) => { $('#appealOut').value = url; $('#appealCopy').disabled = $('#appealOpen').disabled = !url; };
-  $('#appealMake').addEventListener('click', () => {
-    const raw = ($('#appealPost').value || '').trim(), uraw = ($('#appealUser').value || '').trim();
+  let myId = '', userAuto = true, seq = 0, timer = 0;
+  // ポストIDだけのときに使う、自分のユーザーID(x.com を開いたときに拡張が保存したもの)
+  chrome.storage.local.get('me', (v) => { if (v && v.me && v.me.id) { myId = String(v.me.id); if (!$('#appealUser').value) $('#appealUser').value = myId; } });
+  const build = async () => {
+    const my = ++seq;
+    const raw = ($('#appealPost').value || '').trim();
+    if (!raw) { setOut(''); msg(''); return; }
     const m = raw.match(/status(?:es)?\/(\d{5,25})/) || raw.match(/^(\d{5,25})$/);
     if (!m) { setOut(''); msg('ポストのURL(…/status/数字)かポストIDを入力してください。'); return; }
-    if (!/^\d{1,25}$/.test(uraw)) { setOut(''); msg('ユーザーIDは数字で入力してください(@スクリーンネームではありません)。'); return; }
+    // ポストのURLにスクリーンネームがあれば、投稿者のIDに自動変換してユーザーID欄に入れる(手入力した場合はそちらを優先)
+    const am = raw.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status/);
+    const author = am && am[1].toLowerCase() !== 'i' ? am[1] : '';
+    let uraw = ($('#appealUser').value || '').trim();
+    if (author && userAuto) {
+      msg(`@${author} のIDを取得中…`);
+      const r = await nameToId(author);
+      if (my !== seq) return;
+      if (!r.id) { $('#appealUser').value = ''; setOut(''); msg(nameErr(author, r.error) + ' ユーザーIDを手入力しても作成できます。'); return; }
+      $('#appealUser').value = uraw = r.id;
+    } else if (uraw && !/^\d+$/.test(uraw)) { // ユーザーID欄に @名前 が入っていれば変換
+      const h = uraw.replace(/^@/, '');
+      msg(`@${h} のIDを取得中…`);
+      const r = await nameToId(h);
+      if (my !== seq) return;
+      if (!r.id) { setOut(''); msg(nameErr(h, r.error)); return; }
+      uraw = r.id;
+    }
+    if (!uraw) uraw = myId;
+    if (!/^\d{1,25}$/.test(uraw)) { setOut(''); msg('ユーザーIDが分かりません。x.com を一度開くか、ユーザーIDを入力してください。'); return; }
     setOut(appealUrl(m[1], uraw));
-    msg('自分のポストで、いまラベルが付いている場合にのみ使えます。ブラウザで開き「Appeal this label」から申し立ててください。');
-  });
-  $('#appealPost').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#appealMake').click(); });
+    msg(author ? `@${author} (ID ${uraw}) のポスト ${m[1]} の異議申し立てURLを作成しました。` : `ポスト ${m[1]} (ユーザーID ${uraw}) の異議申し立てURLを作成しました。`);
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(build, 250); };
+  $('#appealPost').addEventListener('input', () => { userAuto = true; later(); });
+  $('#appealUser').addEventListener('input', () => { userAuto = !($('#appealUser').value || '').trim(); later(); });
   $('#appealCopy').addEventListener('click', () => {
     const u = $('#appealOut').value; if (!u) return;
     const fallback = () => { $('#appealOut').select(); msg(document.execCommand('copy') ? 'コピーしました。' : 'コピーできませんでした。上の欄から手動でコピーしてください。'); };
