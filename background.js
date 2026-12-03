@@ -64,3 +64,60 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 });
+
+// ---- 新しいバージョンの確認(GitHub の Releases)。zip から読み込んだ拡張機能は Chrome が自動更新できないため、
+// 新しい版が出たらアイコンのバッジとポップアップで知らせる。送るのは公開APIへのリクエストだけで、利用者の情報は送らない。
+const UPDATE_REPO = 'hiruneru4/X-Customize-Utility';
+const verParts = (v) => String(v || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+const isNewer = (a, b) => { const x = verParts(a), y = verParts(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+async function setUpdateBadge(info) {
+  const show = !!(info && info.available && info.latest !== info.dismissed);
+  try {
+    await chrome.action.setBadgeText({ text: show ? 'NEW' : '' });
+    if (show) await chrome.action.setBadgeBackgroundColor({ color: '#1d9bf0' });
+  } catch (e) {}
+}
+async function checkUpdate(manual) {
+  const s = await chrome.storage.sync.get({ updateCheck: true, safeMode: false });
+  const prev = (await chrome.storage.local.get('update')).update || {};
+  const current = chrome.runtime.getManifest().version;
+  // 自動の確認は設定でオフにでき、セーフモード中は行わない(手動の「今すぐ確認」は行う)
+  if (!manual && (!s.updateCheck || s.safeMode)) { await setUpdateBadge(null); return Object.assign({ ok: false, skipped: true }, prev, { current }); }
+  try {
+    const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const latest = String(j.tag_name || '').replace(/^v/i, '');
+    const asset = (j.assets || []).find((a) => /\.zip$/i.test(a.name || ''));
+    const info = {
+      current, latest, available: !!latest && isNewer(latest, current),
+      url: j.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`, zip: asset ? asset.browser_download_url : '',
+      notes: String(j.body || '').slice(0, 4000), published: j.published_at || '', checked: Date.now(), dismissed: prev.dismissed || '',
+    };
+    await chrome.storage.local.set({ update: info });
+    await setUpdateBadge(info);
+    return Object.assign({ ok: true }, info);
+  } catch (e) {
+    const info = Object.assign({}, prev, { current, checked: Date.now(), error: String((e && e.message) || e) });
+    if (prev.latest) info.available = isNewer(prev.latest, current); // 更新後に古い通知が残らないよう、手元の版と比べ直す
+    await chrome.storage.local.set({ update: info });
+    await setUpdateBadge(info);
+    return Object.assign({ ok: false }, info);
+  }
+}
+const scheduleUpdateCheck = () => { chrome.alarms.create('xdt-update', { delayInMinutes: 1, periodInMinutes: 360 }); checkUpdate(false); };
+chrome.runtime.onInstalled.addListener(scheduleUpdateCheck); // インストール・拡張機能の再読み込み時
+chrome.runtime.onStartup.addListener(scheduleUpdateCheck); // Chrome の起動時
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'xdt-update') checkUpdate(false); }); // 6時間ごと
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'checkUpdate') { checkUpdate(true).then(sendResponse); return true; }
+  if (msg && msg.type === 'dismissUpdate') {
+    chrome.storage.local.get('update', async (v) => {
+      const u = Object.assign({}, v && v.update, { dismissed: msg.version || '' });
+      await chrome.storage.local.set({ update: u });
+      await setUpdateBadge(u);
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+});

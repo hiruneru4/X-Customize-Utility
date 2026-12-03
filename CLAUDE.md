@@ -13,7 +13,7 @@ x.com（旧 Twitter）向けの Chrome 拡張機能（Manifest V3）。表示カ
 | `injected.js` | ページ側（MAIN world）。X のネットワークレスポンスと React props を読み取り、`window.postMessage` でコンテンツ側へ渡す。`run_at: document_start`。 |
 | `c1_core.js` | コンテンツ側その1。設定(S)・データ保持・取り込み・**判定ロジック**（シャドウバン/センシティブ/検索ban 等）。`window.XDT` を定義。 |
 | `c2_ui.js` | コンテンツ側その2。**UI の追加・非表示・メニュー・各種 processor**。`window.XDT` を共有して使う。 |
-| `background.js` | サービスワーカー。JSバンドル取得・メディア保存・外部AI判定(Vision/OpenAI)の中継。 |
+| `background.js` | サービスワーカー。JSバンドル取得・メディア保存・外部AI判定(Vision/OpenAI)の中継・新しいバージョンの確認(GitHub Releases、6時間ごと。`chrome.storage.local.update` に保存)。 |
 | `popup.html` / `popup.js` / `popup.css` | 設定画面（ポップアップ／サイドパネル共通。`?dock=1` でサイドパネル）。 |
 | `content.css` | 画面に適用するスタイル。拡張の追加要素は原則 `.xdt-*` クラス。 |
 | `rules.json` | declarativeNetRequest。内部確認用の非表示iframeのヘッダ調整。 |

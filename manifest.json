@@ -5,6 +5,7 @@
   "description": "Xの数値詳細表示・シャドウバン/センシティブ判定・表示カスタマイズ・各種ショートカットを追加します。",
   "permissions": [
     "storage",
+    "alarms",
     "downloads",
     "declarativeNetRequest",
     "sidePanel"

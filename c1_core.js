@@ -52,7 +52,7 @@
     hideImgEdit: false, hideDelete: false, blurLocked: false, hideGrokBtn: false, favStar: true, favMenuBtn: true,
     mediaOnly: false, hideFollowBtn: false, twitterMode: false, mediaImageFirst: false, oneClickBlock: false, hideFooter: false, extraPlaceMap: {}, extraLists: true, uthShow: true, extraCustom: [], extraOrder: [], delProtect: false, chartAgg: 'hour',
     chartMode: 'line', chartMetric: 'er', chartPeriod: '28d', sensWindow: '7d',
-    safeMode: false,
+    safeMode: false, updateCheck: true,
   };
   const S = (XDT.S = Object.assign({}, DEFAULTS));
   XDT.DEFAULTS = DEFAULTS;

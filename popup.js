@@ -20,7 +20,7 @@ const DEFAULTS = {
   hideImgEdit: false, hideDelete: false, blurLocked: false, hideGrokBtn: false, favStar: true, favMenuBtn: true,
   mediaOnly: false, hideFollowBtn: false, twitterMode: false, mediaImageFirst: false, oneClickBlock: false, hideFooter: false, extraPlaceMap: {}, extraLists: true, uthShow: true, extraCustom: [], extraOrder: [], delProtect: false, chartAgg: 'hour',
   chartMode: 'line', chartMetric: 'er', chartPeriod: '28d', sensWindow: '7d',
-  safeMode: false,
+  safeMode: false, updateCheck: true,
 };
 
 const $ = (s) => document.querySelector(s);
@@ -1023,3 +1023,39 @@ if ($('#dfAdd')) $('#dfAdd').addEventListener('click', () => {
 if ($('#dfCancel')) $('#dfCancel').addEventListener('click', () => { dfEditId = null; const t = $('#dfText'); if (t) t.value = ''; dfSetEditing(false); });
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.drafts) renderDrafts(); });
 renderDrafts();
+
+/* ---- 新しいバージョンのお知らせ(確認は background.js が GitHub の Releases に対して行う) ---- */
+function renderUpdate(u) {
+  const cur = chrome.runtime.getManifest().version;
+  const show = !!(u && u.available && u.latest && u.latest !== u.dismissed);
+  const box = $('#upd');
+  if (box) {
+    box.hidden = !show;
+    if (show) {
+      $('#updTitle').textContent = `🆕 新しいバージョン v${u.latest} があります(いまは v${cur})`;
+      $('#updZip').textContent = u.zip ? 'zipをダウンロード' : 'リリースを開く';
+    }
+  }
+  const info = $('#updInfo');
+  if (info) {
+    const when = u && u.checked ? new Date(u.checked).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    let t = `いまのバージョン: v${cur}`;
+    if (u && u.latest) t += ` / 最新: v${u.latest}` + (u.available ? '(更新があります)' : '(最新です)');
+    if (when) t += ` / 確認: ${when}`;
+    if (u && u.error) t += ` / 確認できませんでした(${u.error})`;
+    info.textContent = t;
+  }
+}
+const openUrl = (url) => { if (url) chrome.tabs.create({ url }); };
+const getUpdate = (cb) => chrome.storage.local.get('update', (v) => cb((v && v.update) || null));
+getUpdate(renderUpdate);
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.update) renderUpdate(ch.update.newValue); });
+if ($('#updZip')) $('#updZip').addEventListener('click', () => getUpdate((u) => u && openUrl(u.zip || u.url)));
+if ($('#updNotes')) $('#updNotes').addEventListener('click', () => getUpdate((u) => u && openUrl(u.url)));
+if ($('#updClose')) $('#updClose').addEventListener('click', () => getUpdate((u) => { if (u) chrome.runtime.sendMessage({ type: 'dismissUpdate', version: u.latest }, () => void chrome.runtime.lastError); }));
+// 上書きしたファイルを読み込み直す(パッケージ化されていない拡張機能は、再読み込みでフォルダの中身が反映される)
+['#updReload', '#updReload2'].forEach((sel) => { if ($(sel)) $(sel).addEventListener('click', () => chrome.runtime.reload()); });
+if ($('#updCheck')) $('#updCheck').addEventListener('click', () => {
+  $('#updInfo').textContent = '確認中…';
+  chrome.runtime.sendMessage({ type: 'checkUpdate' }, (r) => { void chrome.runtime.lastError; renderUpdate(r || null); });
+});
