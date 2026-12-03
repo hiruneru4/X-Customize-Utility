@@ -9,7 +9,7 @@ const DEFAULTS = {
   autoProfileCheck: true, forceFollowing: false, mediaMergeTabs: false, relIndicator: true,
   tweetSensitive: true, tweetShadow: true, tweetSearchBan: true, tweetRecommend: true, onlyProblem: false, relationChip: true,
   reactPlace: 'below', erPlace: 'below', dlPlace: 'below', bookmarkCount: true,
-  shareCheck: true, muteKeyword: true, replySort: 'off', followSort: 'off',
+  shareCheck: true, appealMenu: true, muteKeyword: true, replySort: 'off', followSort: 'off',
   composeCheck: true, moreDisplay: true, compX: true, compGoogle: false, compOpenAI: false, imageZoom: true, advSearch: true,
   urlMark: false, urlColor: '#1d9bf0', urlLine: false, urlLineColor: '#1d9bf0', hashMark: false, hashColor: '#00ba7c', hashLine: false, hashLineColor: '#00ba7c',
   blurInactive: false, blurPx: 6, expandMore: false, mediaGrid: false,
@@ -910,6 +910,32 @@ if ($('#lockAdd')) $('#lockAdd').addEventListener('click', () => {
 });
 if ($('#lockNew')) $('#lockNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#lockAdd').click(); });
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.delLock) renderLocks(); });
+
+// ---- センシティブ判定への異議申し立てURL(手動作成)。c1_core.js の XDT.appealUrl と同じ形式 ----
+const APPEAL_FLOW_ID = 'd490c7f6-8975-4fa7-87d0-6fbb12335235';
+const appealUrl = (tid, uid) => 'https://x.com/i/safety/report_story?source=appealtweet&report_flow_id=' + APPEAL_FLOW_ID
+  + '&client_app_id=3033300&initiated_in_app=1&reported_tweet_id=' + tid + '&reported_user_id=' + uid;
+if ($('#appealMake')) {
+  // 自分のユーザーIDは、x.com を開いたときに拡張が保存したもの(me.id)を初期値にする
+  chrome.storage.local.get('me', (v) => { if (v && v.me && v.me.id && !$('#appealUser').value) $('#appealUser').value = v.me.id; });
+  const msg = (t) => { $('#appealMsg').textContent = t; };
+  const setOut = (url) => { $('#appealOut').value = url; $('#appealCopy').disabled = $('#appealOpen').disabled = !url; };
+  $('#appealMake').addEventListener('click', () => {
+    const raw = ($('#appealPost').value || '').trim(), uraw = ($('#appealUser').value || '').trim();
+    const m = raw.match(/status(?:es)?\/(\d{5,25})/) || raw.match(/^(\d{5,25})$/);
+    if (!m) { setOut(''); msg('ポストのURL(…/status/数字)かポストIDを入力してください。'); return; }
+    if (!/^\d{1,25}$/.test(uraw)) { setOut(''); msg('ユーザーIDは数字で入力してください(@スクリーンネームではありません)。'); return; }
+    setOut(appealUrl(m[1], uraw));
+    msg('自分のポストで、いまラベルが付いている場合にのみ使えます。ブラウザで開き「Appeal this label」から申し立ててください。');
+  });
+  $('#appealPost').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#appealMake').click(); });
+  $('#appealCopy').addEventListener('click', () => {
+    const u = $('#appealOut').value; if (!u) return;
+    const fallback = () => { $('#appealOut').select(); msg(document.execCommand('copy') ? 'コピーしました。' : 'コピーできませんでした。上の欄から手動でコピーしてください。'); };
+    try { navigator.clipboard.writeText(u).then(() => msg('コピーしました。'), fallback); } catch (e) { fallback(); }
+  });
+  $('#appealOpen').addEventListener('click', () => { const u = $('#appealOut').value; if (u) chrome.tabs.create({ url: u }); });
+}
 renderLocks();
 
 /* ---- 簡易下書き(ローカル保存) ---- */

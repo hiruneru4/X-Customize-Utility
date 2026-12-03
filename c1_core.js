@@ -40,7 +40,7 @@
     tweetSensitive: true, tweetShadow: true, tweetSearchBan: true, tweetRecommend: true, onlyProblem: false, relationChip: true,
     // ポスト拡張 (off | below | menu)
     reactPlace: 'below', erPlace: 'below', dlPlace: 'below', bookmarkCount: true,
-    shareCheck: true, muteKeyword: true, replySort: 'off', followSort: 'off',
+    shareCheck: true, appealMenu: true, muteKeyword: true, replySort: 'off', followSort: 'off',
     composeCheck: true, moreDisplay: true, compX: true, compGoogle: false, compOpenAI: false, imageZoom: true, advSearch: true,
     urlMark: false, urlColor: '#1d9bf0', urlLine: false, urlLineColor: '#1d9bf0', hashMark: false, hashColor: '#00ba7c', hashLine: false, hashLineColor: '#00ba7c',
     blurInactive: false, blurPx: 6, expandMore: false, mediaGrid: false,
@@ -196,7 +196,16 @@
     const m = decodeURIComponent((document.cookie.match(/(?:^|;\s*)twid=([^;]+)/) || [])[1] || '').match(/(\d+)/);
     return m ? m[1] : null;
   };
-  XDT.snowTime = (id) => Number((BigInt(id) >> 22n) + 1288834974657n);
+  // センシティブ判定(ラベル)への異議申し立て画面のURL。X公式の report_story フロー(source=appealtweet)を、
+  // ポストIDと投稿者(=自分)のユーザーIDで開く。ラベルが付いている自分のポストでのみ有効(それ以外は空白/エラー画面)。
+  // report_flow_id は利用者の間で動作が確認されている固定値。
+  XDT.APPEAL_FLOW_ID = 'd490c7f6-8975-4fa7-87d0-6fbb12335235';
+  XDT.appealUrl = (tweetId, userId) => {
+    if (!/^\d{5,25}$/.test(String(tweetId || '')) || !/^\d{1,25}$/.test(String(userId || ''))) return '';
+    return 'https://x.com/i/safety/report_story?source=appealtweet&report_flow_id=' + XDT.APPEAL_FLOW_ID
+      + '&client_app_id=3033300&initiated_in_app=1&reported_tweet_id=' + tweetId + '&reported_user_id=' + userId;
+  };
+  XDT.snowTime = (id) =>Number((BigInt(id) >> 22n) + 1288834974657n);
   const isHomeOp = (op) => op === 'HomeTimeline' || op === 'HomeLatestTimeline';
 
   function upsertUser(f) {

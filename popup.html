@@ -179,6 +179,17 @@
     <div id="lockList" class="favlist"></div>
   </div></details>
 
+  <details><summary>異議申し立て</summary><div class="grp">
+    <label><input type="checkbox" data-k="appealMenu"> 自分のポストの…メニューに「センシティブ判定に異議申し立て」を追加</label>
+    <p class="uthnote">オンにすると、自分のポストの…メニューに項目が追加されます。センシティブ判定のバッジが「あり」のときは、バッジのクリックでも開けます。開くのはX公式の異議申し立て画面です。ラベルが付いている自分のポストでのみ使えます(付いていないポストでは空白やエラーの画面になります)。Xのアプリでは開けないので、ブラウザで開いてください。申し立ては1ポストにつき1回です。</p>
+    <div class="sub">URLを手動で作成</div>
+    <div class="xdt-snadd" style="margin:4px 0"><input type="text" id="appealPost" placeholder="ポストのURL または ポストID"></div>
+    <div class="xdt-snadd" style="margin:4px 0"><input type="text" id="appealUser" placeholder="自分のユーザーID(数字。x.comを開くと自動で入ります)"></div>
+    <div class="xdt-snadd" style="margin:4px 0"><button id="appealMake" class="btn" type="button">URLを作成</button><button id="appealCopy" class="btn" type="button" disabled>コピー</button><button id="appealOpen" class="btn" type="button" disabled>開く</button></div>
+    <input type="text" id="appealOut" readonly class="key" placeholder="ここに異議申し立てURLが表示されます" style="width:100%;box-sizing:border-box">
+    <p class="uthnote" id="appealMsg"></p>
+  </div></details>
+
   <details open><summary>統計・情報</summary><div class="grp">
     <div class="sub">取得状況</div>
     <div id="diag" class="diag">確認中…</div>

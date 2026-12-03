@@ -86,6 +86,11 @@
     return `<span class="${c}" title="${esc(title || '')}">${inner}</span>`;
   }
   const bad = (st) => st === 'bad' || st === 'warn';
+  // 異議申し立て画面(X公式)を新しいタブで開く。対象は自分のポストのみ(ユーザーIDはログイン中のもの)
+  function openAppeal(id) {
+    const url = XDT.appealUrl(id, XDT.myId());
+    if (url) window.open(url, '_blank', 'noopener');
+  }
   const SENS_JA = { adult_content: '成人向け', graphic_violence: '暴力的', other: 'その他' };
 
   function tweetSens(rec) {
@@ -302,7 +307,12 @@
     const ps = results.get('ps:' + au), pg = results.get('pg:' + au), tr = results.get('t:' + info.id);
     const r1 = [], r2 = [];
     // 1行目: センシティブ / シャドウバン / サジェストバン / From検索
-    if (S.tweetSensitive) { const [st, v, t] = tweetSens(rec); if (!op || bad(st)) r1.push(chip('xdt-w1', 'センシティブ', st, v, t)); }
+    if (S.tweetSensitive) {
+      const [st, v, t] = tweetSens(rec);
+      // 自分のポストでセンシティブ判定ありなら、クリックで異議申し立て画面を開く
+      const ap = S.appealMenu && mine && st === 'bad';
+      if (!op || bad(st)) r1.push(ap ? chip('xdt-w1', 'センシティブ', st, v, t + ' / クリックで異議申し立て画面を開きます', 'appeal', { id: info.id }) : chip('xdt-w1', 'センシティブ', st, v, t));
+    }
     if (S.tweetShadow) { const [st, v, t] = shadowOverall(u, ps, pg); if (!op || bad(st)) r1.push(chip('xdt-w2', 'シャドウバン', st, v, t)); if (XDT.recordShadow && u && u.name && (st === 'bad' || st === 'ok')) XDT.recordShadow(u.name, st === 'bad'); }
     if (S.tweetSearchBan) {
       const fs = tweetFromState(rec, info, ps, tr);
@@ -1313,6 +1323,7 @@
           if (S.reactPlace === 'menu') adds.push(['💬', 'ポストへの反応', 'react', d]);
           if (S.erPlace === 'menu') { const e = erInfo(rec); adds.push(['📊', 'エンゲージメント率' + (e ? ' ' + e.er.toFixed(2) + '%' : ' —'), 'er', d]); }
           if (S.dlPlace === 'menu') adds.push(['📥', 'メディアを保存する', 'mdl', d]);
+          if (S.appealMenu && mine === '1') adds.push(['⚖️', 'センシティブ判定に異議申し立て', 'appeal', d]);
         } else if (kind === 'share' && S.shareCheck) adds.push(['🔎', 'ポストの検索チェック', 'scheck', d]);
       }
       let last = unit;
@@ -2094,6 +2105,7 @@
       if (act === 'mdl') doDownload(d.xdtId, d.xdtAuthor, lastArt && lastArt.article);
       else if (act === 'react') showReactPop(rect, d.xdtAuthor, d.xdtId, d.xdtMine === '1');
       else if (act === 'er') showErPop(rect, tweets.get(d.xdtId));
+      else if (act === 'appeal') openAppeal(d.xdtId);
       else if (act === 'scheck') {
         const r = results.get('t:' + d.xdtId);
         window.open((r && r.url) || `${location.origin}/search?q=${encodeURIComponent(XDT.tweetSearchQuery(d.xdtId, d.xdtAuthor))}&src=typed_query&f=live`, '_blank', 'noopener');
@@ -2128,6 +2140,7 @@
         break;
       }
       case 'mdl': doDownload(d.id, d.author, b.closest('article')); break;
+      case 'appeal': openAppeal(d.id); break;
       case 'react': showReactPop(b.getBoundingClientRect(), d.author, d.id, d.mine === '1'); break;
       case 'er': showErPop(b.getBoundingClientRect(), tweets.get(d.id)); break;
       case 'ascore': showAcctPop(b.getBoundingClientRect(), d.name); break;
