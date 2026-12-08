@@ -21,6 +21,8 @@ const DEFAULTS = {
   mediaOnly: false, hideFollowBtn: false, twitterMode: false, mediaImageFirst: false, oneClickBlock: false, hideFooter: false, extraPlaceMap: {}, extraLists: true, uthShow: true, extraCustom: [], extraOrder: [], delProtect: false, chartAgg: 'hour',
   chartMode: 'line', chartMetric: 'er', chartPeriod: '28d', sensWindow: '7d',
   safeMode: false, updateCheck: true,
+  lang: 'auto', linkExpand: true, copyText: true, cleanShareUrl: true, hideNewPosts: false, postConfirm: false, newTabProfile: false,
+  showHiddenReplies: false, composeAs: true, ctxSearch: true,
 };
 
 const $ = (s) => document.querySelector(s);
@@ -57,7 +59,11 @@ document.addEventListener('click', (e) => {
     else if (g.dataset.sel) chrome.storage.sync.set({ [g.dataset.sel]: b.dataset.v });
   }
 });
-$('#pin').addEventListener('click', () => chrome.windows.getCurrent((w) => chrome.sidePanel.open({ windowId: w.id }, () => { if (chrome.runtime.lastError) $('#diag').textContent = 'サイドパネルを開けませんでした: ' + chrome.runtime.lastError.message; else window.close(); })));
+$('#pin').addEventListener('click', () => {
+  // Firefox にはサイドパネルが無いので、サイドバーで開く
+  if (!chrome.sidePanel && typeof browser !== 'undefined' && browser.sidebarAction) { browser.sidebarAction.open().then(() => window.close(), (e) => { $('#diag').textContent = 'サイドバーを開けませんでした: ' + String((e && e.message) || e); }); return; }
+  chrome.windows.getCurrent((w) => chrome.sidePanel.open({ windowId: w.id }, () => { if (chrome.runtime.lastError) $('#diag').textContent = 'サイドパネルを開けませんでした: ' + chrome.runtime.lastError.message; else window.close(); }));
+});
 $('#uth').addEventListener('click', () => window.open('https://x.com/i/under_the_hood', '_blank'));
 
 /* ---- Under the Hood レポートの取り込み(スキーマ非依存の汎用パーサ) ---- */
@@ -135,6 +141,10 @@ const idDate = (id) => new Date(Number((BigInt(id) >> 22n) + 1288834974657n)).to
 function uthInfo(name) {
   const n = String(name).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const has = (k) => n.indexOf(k) !== -1;
+  if (has('SOFTNSFW')) return ['性的にきわどい(ソフトNSFW)', '性的にきわどい内容の可能性があると自動判定されたポストに付くラベル。2026年12月8日から、成人向けをあまり見ない人の「おすすめ」で、フォローしていない人には出なくなりました(フォロワーには今までどおり表示)。レポートの英語の説明(新しいアカウントが対象)は、この変更の前のものです。'];
+  if (has('PROMOTESREPLIES')) return ['返信稼ぎの疑い', '返信を不自然に増やす狙いがあると自動判定されたポストに付くラベル(2026年12月追加)。ホームの順位付けで「返信されそうな度合い」が数えられなくなります。'];
+  if (has('PROMOTESSHARES')) return ['共有稼ぎの疑い', '共有を不自然に増やす狙いがあると自動判定されたポストに付くラベル(2026年12月追加)。ホームの順位付けで「共有されそうな度合い」が数えられなくなります。'];
+  if (has('PROMOTESCLICKS')) return ['クリック稼ぎの疑い', 'クリックを不自然に増やす狙いがあると自動判定されたポストに付くラベル(2026年12月追加)。ホームの順位付けで「ポストを開かれそうな度合い」と開いたあとの閲覧時間が数えられなくなります。'];
   if (has('NSFWHIGHPRECISION')) return ['成人向け(高精度)', 'ポストが成人向けと高い確度で判定されたラベル。フォロワー以外へのおすすめや、未成年・年齢未設定・ログアウト時の表示から外れます。'];
   if (has('NSFWHIGHRECALL')) return ['成人向けの疑い(広め判定)', '成人向けの可能性を広めに拾うラベル。非フォロワーへのおすすめや、年齢制限のある閲覧者への表示が抑えられます。'];
   if (has('NSFWAVATAR') || has('NSFWBANNER')) return ['プロフィール画像/バナーが成人向け', 'プロフィールがセンシティブ扱いになり、非フォロワーへのおすすめ・検索での表示が抑えられます。'];
@@ -817,12 +827,15 @@ renderFavs();
 
 /* ---- 追加項目(もっと見る/左メニュー)の並び替え・自作 ---- */
 const EXTRA_BUILTIN = [
-  ['lists', '📋', 'リスト', 'extraLists'],
-  ['mute', '🔇', 'ミュートするキーワード', 'muteKeyword'],
-  ['adv', '🔎', '高度な検索', 'advSearch'],
-  ['disp', '🖥', '表示', 'moreDisplay'],
-  ['uth', '🛠', 'Under the Hood', 'uthShow'],
+  ['lists', '📋', 'リスト', 'extraLists', 'Lists'],
+  ['mute', '🔇', 'ミュートするキーワード', 'muteKeyword', 'Muted words'],
+  ['adv', '🔎', '高度な検索', 'advSearch', 'Advanced search'],
+  ['disp', '🖥', '表示', 'moreDisplay', 'Display'],
+  ['uth', '🛠', 'Under the Hood', 'uthShow', 'Under the Hood'],
 ];
+// 一覧は利用者の名前が混ざるので自動では訳さない。組み込みの項目名だけ、英語表示のときに英語名を出す
+const extraName = (b) => (window.XI18N && window.XI18N.on() ? b[4] : b[2]);
+document.addEventListener('xdt-lang', () => renderExtra());
 function renderExtra() {
   const box = $('#extraMgr'); if (!box) return;
   chrome.storage.sync.get({ extraCustom: [], extraOrder: [], extraPlaceMap: {}, extraLists: true, uthShow: true, muteKeyword: true, advSearch: true, moreDisplay: true }, (v) => {
@@ -832,7 +845,7 @@ function renderExtra() {
     const ckeys = custom.map((c) => 'c:' + c.id);
     let order = (Array.isArray(v.extraOrder) ? v.extraOrder : []).filter((k) => bkeys.includes(k) || ckeys.includes(k));
     [...bkeys, ...ckeys].forEach((k) => { if (order.indexOf(k) < 0) order.push(k); });
-    const meta = (k) => { if (k.indexOf('c:') === 0) { const c = custom.find((x) => 'c:' + x.id === k); return c ? ['🔗', c.name] : null; } const b = EXTRA_BUILTIN.find((x) => x[0] === k); return b ? [b[1], b[2]] : null; };
+    const meta = (k) => { if (k.indexOf('c:') === 0) { const c = custom.find((x) => 'c:' + x.id === k); return c ? ['🔗', c.name] : null; } const b = EXTRA_BUILTIN.find((x) => x[0] === k); return b ? [b[1], extraName(b)] : null; };
     const flagOf = (k) => { const b = EXTRA_BUILTIN.find((x) => x[0] === k); return b ? b[3] : null; };
     const shown = (k) => { if (k.indexOf('c:') === 0) { const c = custom.find((x) => 'c:' + x.id === k); return !!(c && c.show !== false); } const f = flagOf(k); if (!f) return true; return !!v[f]; };
     const placeOf = (k) => placeMap[k] === 'left' ? 'left' : 'more';
@@ -849,9 +862,9 @@ function renderExtra() {
       const dn = document.createElement('button'); dn.type = 'button'; dn.className = 'btn'; dn.textContent = '↓'; dn.disabled = i === order.length - 1; dn.onclick = () => move(i, 1);
       mv.append(up, dn);
       const info = document.createElement('div'); info.className = 'favinfo'; info.innerHTML = `<div class="favdn">${m[0]} ${esc(m[1])}</div>`;
-      const show = document.createElement('label'); show.className = 'xchk'; show.title = '表示';
+      const show = document.createElement('label'); show.className = 'xchk'; show.title = '表示する';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = shown(k); cb.onchange = () => setShow(k, cb.checked);
-      show.append(cb, document.createTextNode('表示'));
+      show.append(cb, document.createTextNode(window.XI18N && window.XI18N.on() ? 'Show' : '表示'));
       const seg = document.createElement('div'); seg.className = 'seg xseg';
       const bMore = document.createElement('button'); bMore.type = 'button'; bMore.textContent = 'もっと見る'; bMore.className = placeOf(k) === 'more' ? 'on' : ''; bMore.onclick = () => setPlace(k, 'more');
       const bLeft = document.createElement('button'); bLeft.type = 'button'; bLeft.textContent = '左'; bLeft.className = placeOf(k) === 'left' ? 'on' : ''; bLeft.onclick = () => setPlace(k, 'left');
@@ -1058,4 +1071,18 @@ if ($('#updClose')) $('#updClose').addEventListener('click', () => getUpdate((u)
 if ($('#updCheck')) $('#updCheck').addEventListener('click', () => {
   $('#updInfo').textContent = '確認中…';
   chrome.runtime.sendMessage({ type: 'checkUpdate' }, (r) => { void chrome.runtime.lastError; renderUpdate(r || null); });
+});
+
+// ---- このツールについて(バージョン・GitHub) ----
+try { const av = document.getElementById('aboutVer'); if (av) av.textContent = 'v' + chrome.runtime.getManifest().version; } catch (e) {}
+
+/* ---- ファイル選択の表示(ブラウザ標準のボタンの代わり) ---- */
+document.querySelectorAll('label.file input[type="file"]').forEach((inp) => {
+  const nm = inp.parentElement.querySelector('.fname');
+  if (!nm) return;
+  inp.addEventListener('change', () => {
+    const f = inp.files && inp.files[0];
+    if (f) { nm.dataset.xdtRaw = '1'; nm.textContent = f.name; nm.title = f.name; } // ファイル名は訳さない
+    else { delete nm.dataset.xdtRaw; nm.removeAttribute('title'); nm.textContent = window.XI18N ? window.XI18N.t('選択されていません') : '選択されていません'; }
+  });
 });

@@ -68,6 +68,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // ---- 新しいバージョンの確認(GitHub の Releases)。zip から読み込んだ拡張機能は Chrome が自動更新できないため、
 // 新しい版が出たらアイコンのバッジとポップアップで知らせる。送るのは公開APIへのリクエストだけで、利用者の情報は送らない。
 const UPDATE_REPO = 'hiruneru4/X-Customize-Utility';
+const IS_FIREFOX = /^moz-extension:/.test(chrome.runtime.getURL(''));
+const UPDATE_EVERY_MIN = 720; // 12時間ごと
 const verParts = (v) => String(v || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
 const isNewer = (a, b) => { const x = verParts(a), y = verParts(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function setUpdateBadge(info) {
@@ -88,7 +90,9 @@ async function checkUpdate(manual) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     const latest = String(j.tag_name || '').replace(/^v/i, '');
-    const asset = (j.assets || []).find((a) => /\.zip$/i.test(a.name || ''));
+    // 配布 zip はブラウザごと(…-chrome.zip / …-firefox.zip)。自分のブラウザ用を優先し、無ければ最初の zip
+    const zips = (j.assets || []).filter((a) => /\.zip$/i.test(a.name || ''));
+    const asset = zips.find((a) => new RegExp(IS_FIREFOX ? 'firefox' : 'chrome', 'i').test(a.name)) || zips.find((a) => !/firefox|chrome/i.test(a.name)) || zips[0];
     const info = {
       current, latest, available: !!latest && isNewer(latest, current),
       url: j.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`, zip: asset ? asset.browser_download_url : '',
@@ -105,10 +109,10 @@ async function checkUpdate(manual) {
     return Object.assign({ ok: false }, info);
   }
 }
-const scheduleUpdateCheck = () => { chrome.alarms.create('xdt-update', { delayInMinutes: 1, periodInMinutes: 360 }); checkUpdate(false); };
+const scheduleUpdateCheck = () => { chrome.alarms.create('xdt-update', { delayInMinutes: 1, periodInMinutes: UPDATE_EVERY_MIN }); checkUpdate(false); };
 chrome.runtime.onInstalled.addListener(scheduleUpdateCheck); // インストール・拡張機能の再読み込み時
-chrome.runtime.onStartup.addListener(scheduleUpdateCheck); // Chrome の起動時
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'xdt-update') checkUpdate(false); }); // 6時間ごと
+chrome.runtime.onStartup.addListener(scheduleUpdateCheck); // ブラウザの起動時
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'xdt-update') checkUpdate(false); }); // 12時間ごと
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'checkUpdate') { checkUpdate(true).then(sendResponse); return true; }
   if (msg && msg.type === 'dismissUpdate') {
@@ -120,4 +124,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     });
     return true;
   }
+});
+
+// ---- 右クリックメニュー: 選んだ文字を X で検索(項目が1つだけなので、拡張機能名のフォルダにまとめられず直接並ぶ) ----
+const uiLang = (v) => (v === 'ja' || v === 'en' ? v : /^ja\b/i.test((chrome.i18n && chrome.i18n.getUILanguage && chrome.i18n.getUILanguage()) || '') ? 'ja' : 'en');
+let ctxBusy = Promise.resolve();
+function buildContextMenus() {
+  if (!chrome.contextMenus) return;
+  ctxBusy = ctxBusy.then(async () => {
+    const s = await chrome.storage.sync.get({ ctxSearch: true, lang: 'auto' });
+    const en = uiLang(s.lang) === 'en';
+    await new Promise((r) => chrome.contextMenus.removeAll(() => { void chrome.runtime.lastError; r(); }));
+    // 項目を2つ以上作ると拡張機能名のフォルダにまとめられるので、検索の1項目だけにする
+    if (s.ctxSearch) chrome.contextMenus.create({ id: 'xdt-search', title: en ? 'Search X for "%s"' : '「%s」を X で検索', contexts: ['selection'] }, () => void chrome.runtime.lastError);
+  }).catch(() => {});
+}
+chrome.runtime.onInstalled.addListener(buildContextMenus);
+chrome.runtime.onStartup.addListener(buildContextMenus);
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && (ch.ctxSearch || ch.lang)) buildContextMenus(); });
+if (chrome.contextMenus) chrome.contextMenus.onClicked.addListener((info, tab) => {
+  const text = String(info.selectionText || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!text) return;
+  if (info.menuItemId !== 'xdt-search') return;
+  const url = 'https://x.com/search?q=' + encodeURIComponent(text) + '&src=typed_query';
+  chrome.tabs.create(tab && tab.index != null ? { url, index: tab.index + 1, openerTabId: tab.id } : { url });
 });

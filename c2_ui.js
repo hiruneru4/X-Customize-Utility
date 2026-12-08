@@ -5,6 +5,8 @@
   const { S, users, usersById, tweets, results, stats, sleep } = XDT;
 
   /* ============================ ユーティリティ ============================ */
+  // 英語表示のとき、表示中の文字と比べてから書き換える箇所で使う(訳した文字を日本語に戻して繰り返し書き換えないように)
+  const T = (s) => (window.XI18N ? window.XI18N.t(s) : s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const meta = new WeakMap(), touched = new Set();
   const origOf = (n) => { const m = meta.get(n); return m && m.applied !== null && n.data === m.applied ? m.orig : n.data; };
@@ -187,8 +189,8 @@
       if (!rl) { if (sp) sp.remove(); return; }
       if (!sp) sp = document.createElement('span');
       sp.className = 'xdt-relb xdt-' + rl[0];
-      if (sp.textContent !== rl[1]) sp.textContent = rl[1];
-      sp.title = rl[2];
+      if (sp.textContent !== T(rl[1])) sp.textContent = T(rl[1]);
+      if (sp.title !== T(rl[2])) sp.title = T(rl[2]);
       if (isHover) {
         // アイコンとフォローボタンの間(横並びのとき)、そうでなければフォローボタンの下に置く。フォロー数の行には入れない
         const av = row.querySelector('[data-testid^="UserAvatar-Container"]');
@@ -281,8 +283,8 @@
     const detail = new RegExp('/status/' + info.id + '(/|$)').test(location.pathname);
     if (!span) { span = document.createElement('span'); span.textContent = ''; }
     span.className = 'xdt-relb xdt-' + rl[0];
-    if (span.textContent !== rl[1]) span.textContent = rl[1];
-    span.title = rl[2] || '';
+    if (span.textContent !== T(rl[1])) span.textContent = T(rl[1]);
+    if (span.title !== T(rl[2] || '')) span.title = T(rl[2] || '');
     let after = null, host = null;
     if (detail) { after = un.querySelector('[data-testid="icon-verified"]'); host = un.querySelector('div[dir="ltr"],div[dir="auto"]') || un; }
     else { const t = un.querySelector('time'); after = t && t.closest('a'); }
@@ -307,7 +309,7 @@
       const [st, v, t] = tweetSens(rec);
       // ログイン中のアカウントのポストでセンシティブ判定ありなら、クリックで異議申し立て画面を開く(申し立てできるのは投稿者本人のみ)
       const ap = S.appealMenu && mine && st === 'bad';
-      if (!op || bad(st)) r1.push(ap ? chip('xdt-w1 xdt-appeal', 'センシティブ', st, v + ' ⚖️', t + ' / クリックで異議申し立て画面を開きます', 'appeal', { id: info.id, uid: rec.authorId }) : chip('xdt-w1', 'センシティブ', st, v, t));
+      if (!op || bad(st)) r1.push(ap ? chip('xdt-w1 xdt-appeal', 'センシティブ', st, v + ' 🔞', t + ' / クリックで異議申し立て画面を開きます', 'appeal', { id: info.id, uid: rec.authorId }) : chip('xdt-w1', 'センシティブ', st, v, t));
     }
     if (S.tweetShadow) { const [st, v, t] = shadowOverall(u, ps, pg); if (!op || bad(st)) r1.push(chip('xdt-w2', 'シャドウバン', st, v, t)); if (XDT.recordShadow && u && u.name && (st === 'bad' || st === 'ok')) XDT.recordShadow(u.name, st === 'bad'); }
     // 2行目: おすすめ / ER / 反応 / 保存 / 関係
@@ -452,7 +454,7 @@
         const h = ` · ${u.basedIn}`;
         if (host) {
           if (!loc) { loc = document.createElement('span'); loc.className = 'xdt-loc'; }
-          if (loc.textContent !== h) loc.textContent = h;
+          if (loc.textContent !== T(h)) loc.textContent = T(h);
           if (host.nextSibling !== loc) host.after(loc);
         }
       } else XDT.ensureAbout(info.author);
@@ -700,7 +702,7 @@
     if (!t1) { if (a1) a1.remove(); }
     else {
       if (!a1) { a1 = document.createElement('span'); a1.className = 'xdt-rel xdt-rel1'; }
-      if (a1.textContent !== t1) a1.textContent = t1;
+      if (a1.textContent !== T(t1)) a1.textContent = T(t1);
       placeAfter(ind, a1, 8);
     }
     const un = pc.querySelector('[data-testid="UserName"]');
@@ -709,7 +711,7 @@
     const tn2 = textNodes(un).find((n) => n.data.trim() === '@' + name && !(n.parentElement && n.parentElement.classList.contains('xdt-rel')));
     if (!tn2) return;
     if (!a2) { a2 = document.createElement('span'); a2.className = 'xdt-rel xdt-rel2'; }
-    if (a2.textContent !== t2) a2.textContent = t2;
+    if (a2.textContent !== T(t2)) a2.textContent = T(t2);
     // スクリーンネームの直後にコピーボタンがあれば、その右に置く
     let anchor = tn2.parentElement;
     const nx = anchor.nextElementSibling;
@@ -1308,7 +1310,10 @@
           if (S.reactPlace === 'menu') adds.push(['💬', 'ポストへの反応', 'react', d]);
           if (S.erPlace === 'menu') { const e = erInfo(rec); adds.push(['📊', 'エンゲージメント率' + (e ? ' ' + e.er.toFixed(2) + '%' : ' —'), 'er', d]); }
           if (S.dlPlace === 'menu') adds.push(['📥', 'メディアを保存する', 'mdl', d]);
-        } else if (kind === 'share' && S.shareCheck) adds.push(['🔎', 'ポストの検索チェック', 'scheck', d]);
+        } else if (kind === 'share') {
+          if (S.copyText) adds.push(['📋', 'ポストの文章をコピー', 'tcopy', d]);
+          if (S.shareCheck) adds.push(['🔎', 'ポストの検索チェック', 'scheck', d]);
+        }
       }
       let last = unit;
       adds.forEach(([emoji, text, act, d]) => {
@@ -1615,6 +1620,7 @@
       if (h && !h.parentElement.querySelector('.xdt-copy[data-kind="screen"]')) h.after(mk('screen', 'スクリーンネーム(@なし)をコピー'));
     } else un.querySelectorAll('.xdt-copy[data-kind="screen"]').forEach((b) => b.remove());
   }
+  XDT.copyText = (t) => copyText(t);
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
     const ta = document.createElement('textarea');
@@ -1673,7 +1679,7 @@
     if (!hook || !hook.parentElement) return true;
     const op = S.onlyProblem, ps = results.get('ps:' + lower), pg = results.get('pg:' + lower);
     const r1 = [], r2 = [];
-    if (S.profSensitive) { const [st, v, t] = profSens(u); if (!op || bad(st)) r1.push(chip('xdt-w1', 'センシティブ', st, v, t)); }
+    if (S.profSensitive) { const [st, v, t] = profSens(u); if (!op || bad(st)) r1.push(chip('xdt-w1', 'センシティブ', st, st === 'bad' ? v + ' 🔞' : v, t)); }
     if (S.profShadow) { const [st, v, t] = shadowOverall(u, ps, pg); if (!op || bad(st)) r1.push(chip('xdt-w2', 'シャドウバン', st, v, t)); if (XDT.recordShadow && (st === 'bad' || st === 'ok')) XDT.recordShadow(name, st === 'bad'); }
     // 並び順: スコア → ER一覧 → 増減 → From検索 → メディア
     if (S.acctScore) { const m = acctMetrics(name); r2.push(chip('xdt-w6', 'スコア', 'info', m && m.total != null ? String(m.total) : '—', m && m.total == null ? '「ポスト」タブを開くと計算されます' : 'クリックでアカウントのリーチ指標グラフを表示', 'ascore', { name })); }
@@ -1960,7 +1966,7 @@
       PROV.forEach(([id, label, flag]) => {
         if (!S[flag]) return;
         const g = agg[id];
-        if (g.nokey && !g.any) html += chip('', label, 'unk', '鍵未設定', 'ポップアップの「ポスト・投稿」でAPIキーを登録してください。\n' + TIPS[id]);
+        if (g.nokey && !g.any) html += chip('', label, 'unk', '鍵未設定', '設定画面の「ポスト」タブでAPIキーを登録してください。\n' + TIPS[id]);
         else if (g.any) { const L = lv(g.A); hi = hi || g.A >= 35 || g.G >= 35; html += chip('', label, L[0], `${g.A}%${g.G >= 20 ? ' 暴' + g.G + '%' : ''}`, `${label}: アダルト ${g.A}% (${L[1]}) / 暴力 ${g.G}%\n${TIPS[id]}`); }
         else if (g.err) html += chip('', label, 'bad', '✖', `${label}: ${g.err}`);
         else html += chip('', label, 'unk', '…', '測定中');
@@ -1979,7 +1985,7 @@
   }
 
   /* ============================ 外観トグル ============================ */
-  const ATTRS = { hideBadge: 'hidebadge', hideBoost: 'hideboost', hideText: 'hidetext', hideJoin: 'hidejoin', starLike: 'star', avatarSquare: 'square', unblur: 'unblur', notifPrivacy: 'notifpriv', hideImgEdit: 'imgedit' };
+  const ATTRS = { hideBadge: 'hidebadge', hideBoost: 'hideboost', hideText: 'hidetext', hideJoin: 'hidejoin', starLike: 'star', avatarSquare: 'square', unblur: 'unblur', notifPrivacy: 'notifpriv', hideImgEdit: 'imgedit', cleanShareUrl: 'cleanurl', hideNewPosts: 'nonew' };
   // 投稿画面(/compose/post)や画像表示などは、いまのページの上に重なる表示。通知欄の上に出ても、通知欄として扱い続ける
   let basePath = location.pathname;
   const baseOf = () => { if (!/^\/(compose|i\/)|\/(photo|video)\/\d+\/?$/.test(location.pathname)) basePath = location.pathname; return basePath; };
@@ -2104,6 +2110,10 @@
       else if (act === 'scheck') {
         const r = results.get('t:' + d.xdtId);
         window.open((r && r.url) || `${location.origin}/search?q=${encodeURIComponent(XDT.tweetSearchQuery(d.xdtId, d.xdtAuthor))}&src=typed_query&f=live`, '_blank', 'noopener');
+      } else if (act === 'tcopy') {
+        const txt = XDT.postText ? XDT.postText(d.xdtId, lastArt && lastArt.id === d.xdtId ? lastArt.article : null) : '';
+        const ok = txt && (await copyText(txt));
+        if (XDT.toast) XDT.toast(T(ok ? '文章をコピーしました' : 'コピーできませんでした'));
       } else if (act === 'favtoggle') { if (XDT.toggleFav) XDT.toggleFav(d.xdtHandle); }
       else if (act === 'exnav') { if (d.xdtUrl && !/^\s*javascript:/i.test(d.xdtUrl)) location.assign(d.xdtUrl); }
       return;
@@ -2261,7 +2271,7 @@
       if (now.getMonth() + 1 < mo || (now.getMonth() + 1 === mo && now.getDate() < d)) age--;
       if (age < 0 || age > 150) { if (tag) tag.remove(); return; }
       if (!tag) { tag = document.createElement('span'); tag.className = 'xdt-age'; el.appendChild(tag); }
-      const t = `(${age}歳)`;
+      const t = T(`(${age}歳)`);
       if (tag.textContent !== t) tag.textContent = t;
     });
   }
@@ -2441,6 +2451,8 @@
     document.querySelectorAll('.xdt-lock').forEach((n) => n.classList.remove('xdt-lock'));
     document.querySelectorAll('.xdt-fav').forEach((n) => n.remove());
     document.querySelectorAll('[data-xdt-unb]').forEach((el) => { el.style.removeProperty('filter'); el.style.removeProperty('backdrop-filter'); delete el.dataset.xdtUnb; });
+    document.querySelectorAll('[data-xdt-ubs]').forEach((el) => delete el.dataset.xdtUbs); // 解除し直すため、全体の走査をやり直させる
+    if (XDT.extraReset) try { XDT.extraReset(); } catch (e) {}
     document.querySelectorAll('article[data-xdt-mark]').forEach((a) => delete a.dataset.xdtMark);
     document.querySelectorAll('[data-xdt-ut]').forEach((el) => delete el.dataset.xdtUt);
     document.querySelectorAll('.xdt-sq').forEach((el) => { el.classList.remove('xdt-sq'); delete el.dataset.xdtSqd; });
@@ -2494,6 +2506,7 @@
       run(watchLayers);
       run(processBlurInactive);
       [processNotifPrivacy, processProfile, processMoreMenu, processLeftExtras, processHideFooter, unblurTiles, unblurLayers, processSnippets, processAgeLocal, processBirthdaySelf, processHqMedia, processExtraHides, processGrokButtons, processTwitter, processAutoBlock, processDelLockHide, processFavStar, processStar, processSquareAvatars, processLocks, processRelEverywhere, processTimes, processHighlight, processMenus, processCompose, processTasks].forEach((f) => run(f));
+      (XDT.extras || []).forEach((f) => run(f));
     } finally { observe(); }
   }
 

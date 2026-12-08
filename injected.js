@@ -9,6 +9,42 @@
     try { window.postMessage(Object.assign({ __xdt: true }, m), location.origin); } catch (e) {}
   };
   const isGql = (u) => typeof u === 'string' && u.indexOf('/i/api/graphql/') !== -1;
+
+  /* ---------------- 「リンクをコピー」のURLから追跡用の文字を取り除く ---------------- */
+  // 設定は拡張機能側が <html data-xdt-cleanurl="1"> で知らせる。X のURL(ポスト・プロフィール等)だけが対象
+  const TRACK = /^(s|t|ref_src|ref_url|src|cn|fbclid|igshid|utm_[a-z]+)$/i;
+  const cleanUrl = (u) => {
+    try {
+      const x = new URL(u);
+      if (!/^(mobile\.)?(x|twitter)\.com$/i.test(x.hostname)) return u;
+      if (/\/status\/\d+/.test(x.pathname)) x.search = '';
+      else Array.from(x.searchParams.keys()).forEach((k) => { if (TRACK.test(k)) x.searchParams.delete(k); });
+      x.hash = '';
+      return x.toString().replace(/\?$/, '');
+    } catch (e) { return u; }
+  };
+  const cleanText = (s) => (typeof s === 'string' && document.documentElement.getAttribute('data-xdt-cleanurl') === '1'
+    ? s.replace(/https?:\/\/(?:mobile\.)?(?:x|twitter)\.com\/[^\s"'<>]*/gi, (m) => cleanUrl(m)) : s);
+  try {
+    const cb = navigator.clipboard;
+    if (cb && cb.writeText) {
+      const orig = cb.writeText.bind(cb);
+      cb.writeText = function (s) { return orig(cleanText(s)); };
+    }
+  } catch (e) {}
+  // 古い方式(選択してコピー)で URL だけをコピーしたときも同じように整える
+  document.addEventListener('copy', (e) => {
+    try {
+      if (document.documentElement.getAttribute('data-xdt-cleanurl') !== '1' || !e.clipboardData) return;
+      const a = document.activeElement, sel = a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') ? a.value.substring(a.selectionStart, a.selectionEnd) : String(getSelection() || '');
+      const s = sel.trim();
+      if (!/^https?:\/\/(?:mobile\.)?(?:x|twitter)\.com\/\S*\?\S*$/i.test(s)) return;
+      const c = cleanUrl(s);
+      if (c === s) return;
+      e.clipboardData.setData('text/plain', c);
+      e.preventDefault();
+    } catch (er) {}
+  }, true);
   const num = (x) => { const n = Number(x); return x === undefined || x === null || isNaN(n) ? undefined : n; };
 
   /* ---------------- (1) ネットワーク ---------------- */

@@ -11,7 +11,13 @@ summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
 .sub { color: var(--sub); font-size: 11px; margin-top: 4px; }
 label { display: flex; align-items: center; gap: 8px; padding: 2px 0; cursor: pointer; }
 label.sel { justify-content: space-between; }
-label.file { flex-direction: column; align-items: flex-start; gap: 2px; }
+label.file { flex-direction: column; align-items: flex-start; gap: 2px; position: relative; }
+/* ファイル選択: ブラウザ標準のボタン(文字を訳せない)は隠し、こちらで作ったボタンと選んだファイル名を出す */
+label.file input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+label.file .filepick { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+label.file .filepick .btn { flex: none; }
+label.file .fname { opacity: .7; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+label.file input[type="file"]:focus-visible + .filepick .btn { outline: 2px solid #1d9bf0; outline-offset: 2px; }
 input[type=checkbox] { accent-color: var(--accent); }
 input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: transparent; }
 select { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
@@ -138,3 +144,7 @@ a.sensgroup:hover { text-decoration: underline; }
 .upd[hidden] { display: none; }
 .upd-t { font-weight: 700; }
 .upd-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+/* このツールについて */
+a.btn { display: inline-block; text-decoration: none; line-height: 18px; }
+.about-url { user-select: all; word-break: break-all; margin-top: 2px; }

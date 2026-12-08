@@ -53,6 +53,9 @@
     mediaOnly: false, hideFollowBtn: false, twitterMode: false, mediaImageFirst: false, oneClickBlock: false, hideFooter: false, extraPlaceMap: {}, extraLists: true, uthShow: true, extraCustom: [], extraOrder: [], delProtect: false, chartAgg: 'hour',
     chartMode: 'line', chartMetric: 'er', chartPeriod: '28d', sensWindow: '7d',
     safeMode: false, updateCheck: true,
+    // 2026-12 追加(言語・リンク・コピー・投稿・表示)
+    lang: 'auto', linkExpand: true, copyText: true, cleanShareUrl: true, hideNewPosts: false, postConfirm: false, newTabProfile: false,
+    showHiddenReplies: false, composeAs: true, ctxSearch: true,
   };
   const S = (XDT.S = Object.assign({}, DEFAULTS));
   XDT.DEFAULTS = DEFAULTS;
@@ -312,6 +315,9 @@
     if (f.createdAt) rec.createdAt = f.createdAt;
     if (f.edit) rec.edit = f.edit;
     if (f.fullText) rec.fullText = f.fullText;
+    if (f.text !== undefined) rec.text = f.text;
+    if (f.textUrls) rec.textUrls = f.textUrls;
+    if (f.mediaLinks) rec.mediaLinks = f.mediaLinks;
     rec.seen = prev.seen.slice();
     if (f.meta) {
       if (rec.seen.indexOf(f.meta.op) === -1) rec.seen.push(f.meta.op);
@@ -467,8 +473,17 @@
     for (const k in o) walk(o[k], ctx, d + 1);
   }
 
+  // 短縮URL(t.co)→本来のURL。ページを開いている間だけメモリに持つ(保存しない。上限を超えたら古いものから捨てる)
+  const tco = (XDT.tco = new Map());
+  const noteUrls = (arr) => (arr || []).forEach((u) => {
+    if (!u || !u.url || !u.expanded_url || !/^https:\/\/t\.co\//.test(u.url)) return;
+    if (tco.size > 20000) tco.delete(tco.keys().next().value);
+    tco.set(u.url, u.expanded_url);
+  });
+  XDT.noteUrls = noteUrls;
   function ingestUser(o) {
     const l = o.legacy || {};
+    try { const en = l.entities || {}; noteUrls(en.url && en.url.urls); noteUrls(en.description && en.description.urls); } catch (e) {}
     const name = (o.core && o.core.screen_name) || l.screen_name;
     if (!name) return;
     const rp = o.relationship_perspectives || {};
@@ -489,6 +504,8 @@
   function ingestTweet(o, ctx) {
     const l = o.legacy;
     const media = [], warn = [];
+    const nt = o.note_tweet && o.note_tweet.note_tweet_results && o.note_tweet.note_tweet_results.result;
+    try { noteUrls(l.entities && l.entities.urls); noteUrls(nt && nt.entity_set && nt.entity_set.urls); } catch (e) {}
     ((l.extended_entities && l.extended_entities.media) || (l.entities && l.entities.media) || []).forEach((m) => {
       const w = m.sensitive_media_warning;
       if (w) for (const k of ['adult_content', 'graphic_violence', 'other']) if (w[k]) warn.push(k);
@@ -516,6 +533,10 @@
       createdAt: l.created_at,
       edit: (() => { const ec = o.edit_control && (o.edit_control.edit_control_initial || o.edit_control); const ids = ec && ec.edit_tweet_ids; return ids && ids.length ? { ids: ids.slice(), until: ec.editable_until_msecs ? Number(ec.editable_until_msecs) : null } : undefined; })(),
       fullText: (o.note_tweet && o.note_tweet.note_tweet_results && o.note_tweet.note_tweet_results.result && o.note_tweet.note_tweet_results.result.text) || undefined,
+      // 文章のコピー用: 本文(省略なし)と、本文中の短縮URL・メディアのURL
+      text: typeof l.full_text === 'string' ? l.full_text : undefined,
+      textUrls: (() => { const a = ((nt && nt.entity_set && nt.entity_set.urls) || []).concat((l.entities && l.entities.urls) || []).filter((u) => u && u.url && u.expanded_url).map((u) => [u.url, u.expanded_url]); return a.length ? a : undefined; })(),
+      mediaLinks: (() => { const a = ((l.entities && l.entities.media) || []).map((m) => m && m.url).filter(Boolean); return a.length ? Array.from(new Set(a)) : undefined; })(),
     });
     if (ctx.collect) ctx.collect.push(rec);
   }
@@ -814,6 +835,8 @@
   XDT.INTERSTITIAL_JA = INTERSTITIAL_JA;
   XDT.uthEffect = (name) => {
     const n = String(name).toUpperCase().replace(/_/g, '');
+    if (n.indexOf('SOFTNSFW') !== -1) return '成人向けをあまり見ない人へのおすすめ(フォロー外)から除外';
+    if (n.indexOf('PROMOTES') === 0) return '順位付けで該当する反応の予測を数えない';
     if (n.indexOf('NSFW') !== -1) return '非フォロワーのおすすめ・未成年/年齢未設定/ログアウトから非表示';
     if (n === 'SPAM') return 'Xから非表示';
     if (n.indexOf('SPAM') !== -1) return '非フォロワーへのおすすめ停止';

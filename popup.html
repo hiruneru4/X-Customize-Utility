@@ -83,11 +83,20 @@
     <label><input type="checkbox" data-k="showEdited"> 編集済みのポストに編集回数を表示</label>
     <label><input type="checkbox" data-k="hideText"> ポストの文字を非表示</label>
     <label><input type="checkbox" data-k="mediaOnly"> 文字のみのポストを非表示(画像・動画のみ表示)</label>
+    <label><input type="checkbox" data-k="showHiddenReplies"> 隠された返信(攻撃的な内容・スパムの可能性)を自動で表示</label>
+    <div class="sub">リンク</div>
+    <label><input type="checkbox" data-k="linkExpand"> 短縮URL(t.co)を本来のURLで表示し、直接開く</label>
+    <label><input type="checkbox" data-k="newTabProfile"> プロフィールへのリンクを常に新しいタブで開く</label>
+    <div class="sub">投稿・返信</div>
+    <label><input type="checkbox" data-k="postConfirm"> 「ポストする」を押したときに確認する(誤爆防止。Ctrl+Enter も対象)</label>
+    <label><input type="checkbox" data-k="composeAs"> 投稿・返信画面に「@○○として投稿」を表示</label>
     <div class="sub">ボタンの非表示</div>
     <label><input type="checkbox" data-k="hideImgEdit"> 画像の「画像を編集」(Grok)ボタン</label>
     <label><input type="checkbox" data-k="hideDelete"> ポストの「削除」(…メニュー内)</label>
     <div class="sub">共有メニュー</div>
+    <label><input type="checkbox" data-k="copyText"> 共有メニューに「ポストの文章をコピー」</label>
     <label><input type="checkbox" data-k="shareCheck"> 共有メニューに「ポストの検索チェック」</label>
+    <label><input type="checkbox" data-k="cleanShareUrl"> 「リンクをコピー」のURLから追跡用の文字(?s=…&amp;t=…)を取り除く</label>
     <div class="sub">添付メディアのセンシティブ推定(投稿画面)</div>
     <label><input type="checkbox" data-k="composeCheck"> 推定を表示する</label>
     <label><input type="checkbox" data-k="compX"> ① X方針の推定(端末内で計算。画像は外部に送信しません)</label>
@@ -129,6 +138,7 @@
     <label><input type="checkbox" data-k="hideWhoFollow"> おすすめユーザー</label>
     <label><input type="checkbox" data-k="hideForYou"> おすすめ(ホームのタブ)</label>
     <label><input type="checkbox" data-k="hideTLWhoFollow"> スクロール中に出るおすすめユーザー</label>
+    <label><input type="checkbox" data-k="hideNewPosts"> 「新しいポストを表示」(タイムライン上部の新着の案内)</label>
     <label><input type="checkbox" data-k="hideFooter"> フッター(利用規約・プライバシー・© X Corp. 等)</label>
   </div></details>
 
@@ -151,6 +161,8 @@
     <div class="row"><button id="mtAdd" class="btn" type="button">追加</button><span id="mtInfo" class="diag"></span></div>
     <div id="mtList" class="snl"></div>
     <p class="uthnote">一致したポストをタイムライン上で非表示にします(ローカル)。/…/ で正規表現、/…/i で大文字小文字無視、@名前 で投稿者、#タグ も使えます。</p>
+    <div class="sub">右クリックメニュー(文字を選んで右クリック)</div>
+    <label><input type="checkbox" data-k="ctxSearch"> 「X で検索」</label>
     <div class="sub">マーカー・下線</div>
     <label><input type="checkbox" data-k="markEngaged"> いいね(ピンク)・リポスト(緑)を左の縦線で強調</label>
     <label><input type="checkbox" data-k="lockMark"> 鍵垢の名前をマーカーで強調 <input type="color" data-k="lockColor"></label>
@@ -211,27 +223,32 @@
     <button id="shadowReset" class="btn" type="button">シャドウバンの記録をすべて消す</button>
     <p class="uthnote">プロフィールやポストで「シャドウバン 疑い」を検知したアカウントを、スクリーンネーム付きで記録します。各記録に検知日時と、7日・14日・1か月での解除までの残り時間を表示します(過ぎた期間は非表示)。1か月以上検知が続く場合は「1か月以上シャドウバンされています」、検知されなくなった場合は「解除済み」と表示します。手動での追加・削除もできます。</p>
     <details class="inner"><summary>センシティブ判定の解説</summary><div class="grp help">
-    <p><b>センシティブ率(「直近」の範囲)</b><br>最新5件(件数。リポストも含み、リポストは元ポストの状態)で数えます。公開コード(safety-label-user-agg)では、ポストに新しく NSFW_HIGH_PRECISION が付いたとき、最新5ポストのうち60日以内の同ラベルが3件以上でアカウントにラベル(7日)。2026-12-02 版の公開コードでもこのルールは変わっていません。</p>
+    <p><b>センシティブ率(「直近」の範囲)</b><br>最新5件(件数。リポストも含み、リポストは元ポストの状態)で数えます。公開コード(safety-label-user-agg)では、ポストに新しく NSFW_HIGH_PRECISION が付いたとき、最新5ポストのうち60日以内の同ラベルが3件以上でアカウントにラベル(7日)。2026-12-08 版の公開コードでもこのルールは変わっていません。</p>
     <p><b>2026年12月の変更点(公開コード 2026-11-21 版 → 2026-12-02 版)</b><br>・ポストに「ネガティブ感情(NegativeSentiment)」ラベルが付くようになりました(Grokの安全確認で判定)。<br>・フォロー外へのおすすめで、いいね50以上かつリポスト÷いいねが7%超のポスト(または、リンクを開く予測が高いポスト)のスコアを×0.3にする「ネガティブ減点」が追加されました(Xが有効にしている場合のみ)。<br>・同じポスト・同じメディアの重複をおすすめから外す処理、30秒超の動画の「最後まで見られる予測」をスコアに加える項目が追加されました(どちらも既定は無効)。<br>・ミュートしたアカウントは、フォロー中でも通知に出なくなりました。<br>・自分を@メンションしたポストへの返信は、自動の取り締まり(スパム判定など)の対象外になりました。</p>
+    <p><b>2026年12月8日の変更点(公開コード 2026-12-02 版 → 2026-12-08 版)</b><br>・「性的にきわどい(SOFT_NSFW)」ラベルが付いたポストは、成人向けをあまり見ない人の「おすすめ」で、フォローしていない人には出なくなりました(フォロワーには表示。既定で有効)。これまでは新しいアカウントだけが対象でした。このラベルは画面からは分からないため、Under the Hood のレポートで確認してください。<br>・Under the Hood に新しいラベル「性的にきわどい(SOFT_NSFW)」「返信稼ぎ・共有稼ぎ・クリック稼ぎの疑い(PROMOTES_REPLIES / SHARES / CLICKS)」が追加されました。稼ぎの疑いが付くと、その反応の予測が順位付けで数えられなくなります。<br>・おすすめのスコアの重みが変わりました(いいね 0.5→0.708、「興味なし」 -47.52→-55.72 など)。何にでも反応する人の反応を割り引く補正も有効になりました。<br>・ネガティブ減点は、公開コードの既定値ではまだ無効です。</p>
     <p class="uthnote">公開コード(xai-org/x-algorithm)を第三者が読み解いた内容に基づく説明で、本番と同じとは限りません。時刻は拡張機能が検知した時刻で、Xがラベルを付けた正確な時刻ではありません。</p>
     </div></details>
   </div></details>
 
   <details><summary>その他</summary><div class="grp">
     <div class="sub">全般</div>
+    <div class="row"><span>言語 / Language</span><div class="seg" data-sel="lang"><button data-v="auto">自動 / Auto</button><button data-v="ja">日本語</button><button data-v="en">English</button></div></div>
     <label><input type="checkbox" data-k="safeMode"> セーフモード(自動で行う通信をすべて停止)</label>
     <button id="reload" class="btn" type="button">Xのタブを再読み込み</button>
     <div class="sub">更新の確認</div>
-    <label><input type="checkbox" data-k="updateCheck"> 新しいバージョンを自動で確認する(GitHub、6時間ごと)</label>
+    <label><input type="checkbox" data-k="updateCheck"> 新しいバージョンを自動で確認する(GitHub、12時間ごと)</label>
     <div class="row"><button id="updCheck" class="btn" type="button">今すぐ確認</button><button id="updReload2" class="btn" type="button">拡張機能を再読み込み</button></div>
     <div id="updInfo" class="diag"></div>
     <p class="uthnote">zipから読み込んだ拡張機能は、Chromeが自動では更新しません。新しいバージョンが出たら、拡張機能のアイコンに「NEW」と表示し、この画面の上部で知らせます。確認ではGitHubの公開情報(最新のバージョン番号)を取得するだけで、あなたの情報は送信しません。セーフモード中は自動で確認しません。</p>
+    <div class="sub">このツールについて</div>
+    <div class="row about"><span>バージョン <b id="aboutVer"></b></span><a id="ghLink" class="btn" href="https://github.com/hiruneru4/X-Customize-Utility" target="_blank" rel="noopener">GitHub</a></div>
+    <p class="uthnote about-url">https://github.com/hiruneru4/X-Customize-Utility</p>
     <div class="sub">設定の初期化</div>
     <button id="resetSettings" class="btn" type="button">設定をすべて初期化</button>
     <p class="uthnote">すべての設定を既定値に戻します(オン/オフ・色・書式など)。定型文・下書き・お気に入り・各記録・APIキーなどの保存データは消えません。押すと確認のため2回押しになります。</p>
     <div class="sub">データのバックアップ(拡張の入れ直し対策)</div>
     <div class="row"><button id="expBtn" class="btn" type="button">設定・データを書き出す</button></div>
-    <label class="file">設定・データを読み込む <input id="impFile" type="file" accept=".json,application/json"></label>
+    <label class="file">設定・データを読み込む <input id="impFile" type="file" accept=".json,application/json"><span class="filepick"><span class="btn">ファイルを選択</span><span class="fname">選択されていません</span></span></label>
     <div id="backupInfo" class="diag"></div>
     <p class="uthnote">定型文・強調・高度なミュート・ER/増減の記録・センシティブの記録・お気に入り・APIキーを含め、1つのJSONに書き出し/読み込みできます。拡張を入れ直す前に書き出せば、あとから戻せます。</p>
     <div class="sub">スクリーンネーム ↔ ID 変換</div>
@@ -248,7 +265,7 @@
     <p class="uthnote">開くのはX公式の異議申し立て画面です。ラベルが付いている自分のポストでのみ使えます(付いていないポストでは空白やエラーの画面になります)。Xのアプリでは開けないのでブラウザで開き、「Appeal this label」から申し立ててください。申し立ては1ポストにつき1回です。スクリーンネームは対応表から、無ければ開いている x.com のタブ経由でIDに変換します。</p>
     <div class="sub">Under the Hood</div>
     <button id="uth" class="btn" type="button">Under the Hood を開く</button>
-    <label class="file">レポート(JSON)を取り込む <input id="uthfile" type="file" accept=".json,application/json"></label>
+    <label class="file">レポート(JSON)を取り込む <input id="uthfile" type="file" accept=".json,application/json"><span class="filepick"><span class="btn">ファイルを選択</span><span class="fname">選択されていません</span></span></label>
     <button id="uthreset" class="btn" type="button">レポートをリセット</button>
     <div id="uthinfo" class="diag"></div>
     <details class="inner"><summary>リーチ指標・シャドウバンの解説</summary><div class="grp help">
@@ -258,6 +275,7 @@
     <p><b>シャドウバン</b><br>アカウントの兆候とfrom:検索の結果から推定。自分視点では出てしまうため、Under the Hood の取り込みが有効です。100%正確ではありません。</p>
     </div></details>
   </div></details>
+  <script src="i18n.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

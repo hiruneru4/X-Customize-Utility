@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "X Customize Utility",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Xの数値詳細表示・シャドウバン/センシティブ判定・表示カスタマイズ・各種ショートカットを追加します。",
   "permissions": [
     "storage",
     "alarms",
     "downloads",
+    "contextMenus",
     "declarativeNetRequest",
     "sidePanel"
   ],
@@ -70,8 +71,10 @@
         "https://twitter.com/*"
       ],
       "js": [
+        "i18n.js",
         "c1_core.js",
-        "c2_ui.js"
+        "c2_ui.js",
+        "c3_extra.js"
       ],
       "css": [
         "content.css"

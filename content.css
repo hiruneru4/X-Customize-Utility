@@ -335,3 +335,24 @@ html[data-xdt-twitter="1"] #placeholder svg path { fill: #1DA1F2 !important; }
 .xdt-navx .xdt-navx-i { font-size: 22px; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; }
 .xdt-navx .xdt-navx-i svg { width: 24px; height: 24px; fill: currentColor; }
 @media (max-width: 1300px) { .xdt-navx .xdt-navx-t { display: none; } }
+
+/* ---- 2026-12 追加 ---- */
+/* 短縮URLを本来のURLで表示: 元の文字(省略表示)は大きさ0で隠し、本来のURLを表示する */
+a[data-xdt-full="1"] { font-size: 0 !important; }
+a[data-xdt-full="1"] > .xdt-tcou { word-break: break-all; }
+/* 投稿画面の「@○○として投稿」 */
+.xdt-as { padding: 2px 0 4px; font: 12px/16px -apple-system, "Segoe UI", system-ui, sans-serif; color: rgb(113, 118, 123); }
+/* 投稿前の確認 */
+.xdt-confirm { position: fixed; inset: 0; z-index: 10003; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
+.xdt-confirm-b { width: min(420px, calc(100vw - 32px)); padding: 18px 20px 16px; border-radius: 16px; background: var(--xdt-bg, #fff); color: var(--xdt-fg, #0f1419); box-shadow: 0 8px 30px rgba(0, 0, 0, .35); font: 14px/20px -apple-system, "Segoe UI", system-ui, sans-serif; }
+.xdt-confirm-b b { display: block; font-size: 17px; line-height: 22px; margin-bottom: 6px; }
+.xdt-confirm-a { font-size: 12px; opacity: .65; margin-bottom: 8px; }
+.xdt-confirm-p { max-height: 40vh; overflow: auto; padding: 8px 10px; border: 1px solid var(--xdt-line, rgba(128, 128, 128, .3)); border-radius: 10px; white-space: pre-wrap; word-break: break-word; }
+.xdt-confirm-r { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.xdt-confirm-r button { min-width: 88px; height: 36px; padding: 0 16px; border-radius: 9999px; font: 700 14px/20px -apple-system, "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+.xdt-confirm-no { border: 1px solid var(--xdt-line, rgba(128, 128, 128, .4)); background: transparent; color: inherit; }
+.xdt-confirm-ok { border: 0; background: #1d9bf0; color: #fff; }
+.xdt-confirm-ok:hover { background: #1a8cd8; }
+/* 小さな通知 */
+.xdt-toast { position: fixed; left: 50%; bottom: 28px; z-index: 10004; transform: translate(-50%, 12px); padding: 8px 16px; border-radius: 9999px; background: #1d9bf0; color: #fff; font: 13px/18px -apple-system, "Segoe UI", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; max-width: calc(100vw - 40px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xdt-toast.on { opacity: 1; transform: translate(-50%, 0); }
