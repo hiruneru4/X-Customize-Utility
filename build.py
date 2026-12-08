@@ -1,5 +1,6 @@
 # 配布用 zip を作る: python build.py [出力フォルダ(既定 dist)]
-#   x-customize-utility-chrome.zip  … Chrome / Edge などの Chromium 系
+#   x-customize-utility-chrome.zip  … Chrome / Edge などの Chromium 系。中身は x-customize-utility フォルダに入れる
+#     (展開したフォルダ名に -chrome が付かないように。同じフォルダに上書きすれば設定がそのまま使える)
 #   x-customize-utility-firefox.zip … Firefox 128 以降(manifest を Firefox 向けに書き換えて同梱)
 import json, os, sys, zipfile
 
@@ -31,7 +32,7 @@ def firefox_manifest(m):
     return m
 
 
-def build(name, manifest):
+def build(name, manifest, folder=''):
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name)
     if os.path.exists(path):
@@ -39,13 +40,14 @@ def build(name, manifest):
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for f in files():
             if f == 'manifest.json':
-                z.writestr(f, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+                z.writestr(folder + f, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
             else:
-                z.write(os.path.join(ROOT, f), f)
+                z.write(os.path.join(ROOT, f), folder + f)
     print(path, os.path.getsize(path), 'bytes')
 
 
 with open(os.path.join(ROOT, 'manifest.json'), encoding='utf-8') as fp:
     base = json.load(fp)
-build('x-customize-utility-chrome.zip', base)
+build('x-customize-utility-chrome.zip', base, 'x-customize-utility/')
+# Firefox は zip のまま読み込むので、manifest.json を zip の一番上に置く
 build('x-customize-utility-firefox.zip', firefox_manifest(base))

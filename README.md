@@ -4,9 +4,9 @@ x.com（旧 Twitter）向けの Chrome / Firefox 拡張機能（Manifest V3）�
 
 ## インストール
 ### Chrome / Edge
-1. Releases から `x-customize-utility-chrome.zip` をダウンロードして展開する
+1. Releases から `x-customize-utility-chrome.zip` をダウンロードして展開する（中に `x-customize-utility` フォルダが入っています）
 2. `chrome://extensions` を開き、右上の「デベロッパーモード」をオンにする
-3. 「パッケージ化されていない拡張機能を読み込む」→ 展開したフォルダを選択
+3. 「パッケージ化されていない拡張機能を読み込む」→ `x-customize-utility` フォルダを選択
 4. x.com を開いている場合はタブを再読み込み
 
 ### Firefox（128 以降）
