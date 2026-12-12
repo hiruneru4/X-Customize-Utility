@@ -357,14 +357,9 @@ a[data-xdt-full="1"] > .xdt-tcou { word-break: break-all; }
 .xdt-toast { position: fixed; left: 50%; bottom: 28px; z-index: 10004; transform: translate(-50%, 12px); padding: 8px 16px; border-radius: 9999px; background: #1d9bf0; color: #fff; font: 13px/18px -apple-system, "Segoe UI", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; max-width: calc(100vw - 40px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .xdt-toast.on { opacity: 1; transform: translate(-50%, 0); }
 
-/* ---- 2026-12 第2弾: 原寸保存 / 切り取らない画像 / ALT / おすすめ残り時間 / 投稿画面の情報 / 投稿者の返信だけ ---- */
-.xdt-zoom-s { position: absolute; top: 14px; right: 66px; height: 38px; padding: 0 14px; border: 0; border-radius: 9999px; background: rgba(255,255,255,.18); color: #fff; font: 14px/38px -apple-system, "Segoe UI", system-ui, sans-serif; cursor: pointer; }
-.xdt-zoom-s:hover { background: rgba(255,255,255,.32); }
-body.xdt-nocrop [data-testid="tweetPhoto"] div[style*="background-image"] { background-size: contain !important; background-repeat: no-repeat !important; background-position: center !important; }
-body.xdt-nocrop [data-testid="tweetPhoto"] img { object-fit: contain !important; }
-body.xdt-nocrop .xdt-gi img { object-fit: contain !important; }
+/* ---- 2026-12 第2弾: ALT / おすすめ残り時間 / 投稿画面の情報 / 投稿者の返信だけ ---- */
 .xdt-alt { margin: 6px 0 2px; padding: 6px 10px; border-radius: 8px; background: rgba(29,155,240,.08); color: inherit; font: 13px/18px -apple-system, "Segoe UI", system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
-.xdt-fyl { margin-left: 6px; padding: 0 6px; border-radius: 9999px; background: rgba(0,186,124,.12); color: rgb(0,150,100); font: 12px/18px -apple-system, "Segoe UI", system-ui, sans-serif; white-space: nowrap; flex: none; }
+.xdt-fyt { margin-left: 4px; opacity: .85; white-space: nowrap; }
 .xdt-cinfo { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 4px; font: 12px/18px -apple-system, "Segoe UI", system-ui, sans-serif; }
 .xdt-ci { padding: 0 8px; border-radius: 9999px; cursor: help; white-space: nowrap; }
 .xdt-ci-ok { background: rgba(113,118,123,.12); color: rgb(113,118,123); }

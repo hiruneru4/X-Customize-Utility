@@ -125,6 +125,18 @@
     if (res[0] === 'bad' || res[0] === 'info') return [res[0], res[1], res[2] + ' / ' + note];
     return ['warn', '減点注意', note + (res[2] ? ' / ' + res[2] : '')];
   }
+  // 「おすすめ」の残り時間。公開コード(home-mixer)の MAX_POST_AGE = 48時間を過ぎたポストは「おすすめ」の候補から外れる
+  const FY_MAX = 48 * 3600e3;
+  const FY_NOTE = 'ポストが「おすすめ」の候補になれるのは、投稿から48時間までです(X の公開コードの MAX_POST_AGE)。';
+  function fyLeftText(id) {
+    if (!S.fyLeft || !id) return '';
+    const left = FY_MAX - (Date.now() - XDT.snowTime(id));
+    if (!(left > 0) || left > FY_MAX + 3600e3) return '';
+    const en = window.XI18N && window.XI18N.on();
+    if (left < 3600e3) { const m = Math.max(1, Math.floor(left / 60e3)); return en ? `${m}m left` : `残り${m}分`; }
+    const h = Math.floor(left / 3600e3); return en ? `${h}h left` : `残り${h}時間`;
+  }
+  XDT.fyLeftText = fyLeftText;
   function tweetRecoBase(rec, ctx) {
     if (!rec) return ['unk', '不明', 'データ未取得'];
     const u = usersById.get(rec.authorId), fol = u && u.following === true, mine = rec.authorId === XDT.myId();
@@ -314,7 +326,10 @@
     }
     if (S.tweetShadow) { const [st, v, t] = shadowOverall(u, ps, pg); if (!op || bad(st)) r1.push(chip('xdt-w2', 'シャドウバン', st, v, t)); if (XDT.recordShadow && u && u.name && (st === 'bad' || st === 'ok')) XDT.recordShadow(u.name, st === 'bad'); }
     // 2行目: おすすめ / ER / 反応 / 保存 / 関係
-    if (S.tweetRecommend) { const [st, v, t] = tweetReco(rec, ctx); r2.push(chip('xdt-w5', 'おすすめ', st, v, t)); }
+    if (S.tweetRecommend) {
+      const [st, v, t] = tweetReco(rec, ctx), fy = fyLeftText(info.id);
+      r2.push(chip('xdt-w5', 'おすすめ', st, v, fy ? t + ' / ' + FY_NOTE : t, null, null, fy ? `<span class="xdt-fyt">${esc(fy)}</span>` : ''));
+    }
     if (S.erPlace === 'below') {
       const e = erInfo(rec);
       r2.push(e ? chip('xdt-w6', 'ER', e.er >= 3 ? 'ok' : e.er >= 1 ? 'info' : 'unk', e.er.toFixed(2) + '%', 'クリックで詳細グラフを表示', 'er', { id: info.id }) : chip('xdt-w6', 'ER', 'unk', '—', 'インプレッションが取得できないため算出できません'));
@@ -948,20 +963,9 @@
     closeZoom();
     const ov = document.createElement('div');
     ov.className = 'xdt-zoom';
-    ov.innerHTML = '<img alt="" draggable="false"><button type="button" class="xdt-zoom-x" title="閉じる(Esc)">✕</button>' + (S.zoomSave ? '<button type="button" class="xdt-zoom-s" title="この画像を原寸(元の大きさ)で保存">⬇ 原寸で保存</button>' : '') + '<div class="xdt-zoom-h">ホイール: 拡大縮小 / ドラッグ: 移動 / ダブルクリック: 戻す・拡大 / Esc: 閉じる</div>';
+    ov.innerHTML = '<img alt="" draggable="false"><button type="button" class="xdt-zoom-x" title="閉じる(Esc)">✕</button><div class="xdt-zoom-h">ホイール: 拡大縮小 / ドラッグ: 移動 / ダブルクリック: 戻す・拡大 / Esc: 閉じる</div>';
     const im = ov.querySelector('img');
     im.src = (img.currentSrc || img.src).replace(/name=\w+/, 'name=orig').replace(/_(normal|bigger|mini|200x200|400x400|reasonably_small)(\.\w+)$/, '$2');
-    // 原寸で保存: ポストの画像は X/{投稿者}/{ポストID}_{番号}、プロフィールの画像は X/{ユーザー}/profile または header
-    const sv = ov.querySelector('.xdt-zoom-s');
-    if (sv) sv.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const u = im.src, fm = u.match(/[?&]format=(\w+)/), em = u.split('?')[0].match(/\.(\w+)$/);
-      const ext = (fm && fm[1]) || (em && em[1]) || 'jpg';
-      const pm = location.pathname.match(/^\/([^/]+)\/status\/(\d+)\/photo\/(\d+)/), hm = location.pathname.match(/^\/([^/]+)\/(photo|header_photo)/);
-      const base = (u.split('?')[0].split('/').pop() || 'image').replace(/\.\w+$/, '');
-      const filename = pm ? `X/${pm[1]}/${pm[2]}_${pm[3]}.${ext}` : hm ? `X/${hm[1]}/${hm[2] === 'photo' ? 'profile' : 'header'}_${base}.${ext}` : `X/${base}.${ext}`;
-      try { chrome.runtime.sendMessage({ type: 'download', items: [{ url: u, filename }] }, () => void chrome.runtime.lastError); sv.textContent = '✔ 保存しました'; } catch (er) { sv.textContent = '✖ 保存できませんでした'; }
-    });
     let s = 1, tx = 0, ty = 0, drag = null;
     const paint = () => { im.style.transform = `translate(-50%,-50%) translate(${tx}px,${ty}px) scale(${s})`; im.style.cursor = s > 1 ? 'grab' : 'zoom-in'; };
     const zoomAt = (x, y, ns) => {
@@ -2502,7 +2506,7 @@
             if (S.numDetail) applyMetrics(a, rec);
             // 判定結果・データ・設定が変わっていない投稿はチップの再計算を省く(高速化)
             const u = rec && usersById.get(rec.authorId);
-            const key = `${XDT.ver}|${XDT.rver}|${rec ? rec.ts : 0}|${u ? u.ts : 0}|${ctx.home}`;
+            const key = `${XDT.ver}|${XDT.rver}|${rec ? rec.ts : 0}|${u ? u.ts : 0}|${ctx.home}|${S.tweetRecommend ? fyLeftText(info.id) : ''}`;
             if (a.dataset.xdtK !== key || !a.querySelector('.xdt-tbadges')) { renderTweetBadges(a, info, rec, ctx); a.dataset.xdtK = key; }
             processActionExtras(a, rec, info);
             processRelInline(a, rec, info);
