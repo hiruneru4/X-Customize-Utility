@@ -56,6 +56,8 @@
     // 2026-12 追加(言語・リンク・コピー・投稿・表示)
     lang: 'auto', linkExpand: true, copyText: true, cleanShareUrl: true, hideNewPosts: false, postConfirm: false, newTabProfile: false,
     showHiddenReplies: false, composeAs: true, ctxSearch: true,
+    // 2026-12 第2弾(画像・投稿画面・スレッド)
+    zoomSave: true, ctxMute: true, noCrop: false, showAlt: true, fyLeft: true, composeCount: true, composeGap: true, composeBait: true, authorOnly: true,
   };
   const S = (XDT.S = Object.assign({}, DEFAULTS));
   XDT.DEFAULTS = DEFAULTS;

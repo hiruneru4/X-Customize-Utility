@@ -66,8 +66,10 @@
       if (!a.getAttribute('title')) a.setAttribute('title', exp);
     });
     // 本文・自己紹介・プロフィールのリンクは、省略せず本来のURLで表示する
+    // (本文の目印 tweetText が無い表示でも、ポストの中の「URLの形の文字のリンク」なら対象にする。カードのリンクは除く)
     document.querySelectorAll('a[data-xdt-exp]').forEach((a) => {
-      const inText = a.closest('[data-testid="tweetText"],[data-testid="UserDescription"],[data-testid="UserUrl"]');
+      const inText = a.closest('[data-testid="tweetText"],[data-testid="UserDescription"],[data-testid="UserUrl"]')
+        || (a.closest('article') && !a.closest('[data-testid^="card."]') && !a.querySelector('img,video,[data-testid]'));
       if (!inText) return;
       const disp = shortDisp(a.dataset.xdtExp);
       let sp = a.querySelector(':scope > .xdt-tcou');
@@ -221,9 +223,249 @@
     askPost(btn);
   }, true);
 
+  /* ============================ 右クリックメニューからの通知 ============================ */
+  try {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === 'xdtToast' && window === window.top && msg.text) XDT.toast(String(msg.text));
+    });
+  } catch (e) {}
+
+  /* ============================ 画像を切り取らずに表示 ============================ */
+  // 画像の枠の中に全体を収める(はみ出す部分を切らない)。画像が1枚のポストは、枠の縦横比も画像に合わせる(縦長は 4:5 まで)
+  const NOCROP_MAX = 125; // 枠の高さの上限(幅に対する %)
+  function processNoCrop() {
+    const on = !!S.noCrop;
+    if (document.body.classList.contains('xdt-nocrop') !== on) document.body.classList.toggle('xdt-nocrop', on);
+    if (!on) return;
+    document.querySelectorAll('article').forEach((a) => {
+      // ポスト本体と引用それぞれで、画像が1枚だけのときに枠の比率を合わせる
+      const groups = new Map();
+      a.querySelectorAll('[data-testid="tweetPhoto"]').forEach((p) => {
+        if (p.closest('article') !== a) return;
+        const k = p.closest('[data-testid="quoteTweet"]') || a;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(p);
+      });
+      groups.forEach((ps) => {
+        if (ps.length !== 1) return;
+        const img = ps[0].querySelector('img');
+        if (!img || !img.naturalWidth || !img.naturalHeight) return;
+        // 縦横比の枠(padding-bottom の % で高さを決めている要素)を、写真から数段上までの間で探す
+        let box = null, e = ps[0];
+        for (let i = 0; i < 6 && e && e !== a && !box; i++, e = e.parentElement) {
+          box = e.parentElement && Array.from(e.parentElement.children).find((c) => c !== e && /%/.test(c.style.paddingBottom || '') && !c.children.length);
+        }
+        if (!box) return;
+        if (!box.dataset.xdtPb) box.dataset.xdtPb = box.style.paddingBottom;
+        const want = Math.min(NOCROP_MAX, (img.naturalHeight / img.naturalWidth) * 100);
+        if (!(Math.abs((parseFloat(box.style.paddingBottom) || 0) - want) < 0.05)) box.style.paddingBottom = want.toFixed(3) + '%';
+      });
+    });
+  }
+  extras.push(processNoCrop);
+  const resetNoCrop = () => {
+    document.body.classList.remove('xdt-nocrop');
+    document.querySelectorAll('[data-xdt-pb]').forEach((b) => { b.style.paddingBottom = b.dataset.xdtPb; delete b.dataset.xdtPb; });
+  };
+
+  /* ============================ 画像の ALT(代替テキスト)を表示 ============================ */
+  // ALT が無い画像の alt は「画像」「Image」などの決まった文字なので、それ以外を ALT として表示する
+  const ALT_GENERIC = /^(画像|写真|Image|Photo|埋め込み動画|Embedded video|GIF)$/i;
+  function processAlt() {
+    const on = !!S.showAlt;
+    document.querySelectorAll('article').forEach((a) => {
+      const groups = new Map();
+      if (on) a.querySelectorAll('[data-testid="tweetPhoto"] img[alt]').forEach((img) => {
+        const ph = img.closest('[data-testid="tweetPhoto"]');
+        if (!ph || ph.closest('article') !== a || ph.closest('.xdt-mgrid')) return;
+        const k = ph.closest('[data-testid="quoteTweet"]') || a;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push({ ph, alt: (img.getAttribute('alt') || '').trim() });
+      });
+      const keep = new Set();
+      groups.forEach((list, k) => {
+        if (!list.some((x) => x.alt && !ALT_GENERIC.test(x.alt))) return;
+        // 全部の写真を含み、本文や名前は含まない一番外側の要素(=メディアの枠)の直後に置く
+        let e = list[0].ph;
+        while (e && !list.every((x) => e.contains(x.ph))) e = e.parentElement;
+        while (e && e.parentElement && e.parentElement !== k && !e.parentElement.querySelector('[data-testid="tweetText"],[data-testid="User-Name"]')) e = e.parentElement;
+        if (!e || e === k) return;
+        const txt = list.map((x, i) => (x.alt && !ALT_GENERIC.test(x.alt) ? (list.length > 1 ? `ALT ${i + 1}: ` : 'ALT: ') + x.alt : '')).filter(Boolean).join('\n');
+        let box = e.nextElementSibling && e.nextElementSibling.classList.contains('xdt-alt') ? e.nextElementSibling : null;
+        if (!box) { box = document.createElement('div'); box.className = 'xdt-alt'; box.dir = 'auto'; e.after(box); }
+        if (box.textContent !== txt) box.textContent = txt;
+        keep.add(box);
+      });
+      a.querySelectorAll('.xdt-alt').forEach((b) => { if (!keep.has(b)) b.remove(); });
+    });
+  }
+  extras.push(processAlt);
+
+  /* ============================ 自分のポストの「おすすめ」残り時間 ============================ */
+  // 公開コード(home-mixer)の MAX_POST_AGE = 48時間。これを過ぎたポストは「おすすめ」の候補から外れる
+  const FY_MAX = 48 * 3600e3;
+  const fmtLeft = (ms) => {
+    const en = window.XI18N && window.XI18N.on();
+    if (ms < 3600e3) { const m = Math.max(1, Math.floor(ms / 60e3)); return en ? `For You: ${m}m left` : `おすすめ 残り${m}分`; }
+    const h = Math.floor(ms / 3600e3); return en ? `For You: ${h}h left` : `おすすめ 残り${h}時間`;
+  };
+  function processFyLeft() {
+    const on = !!S.fyLeft, me = on && XDT.myId && XDT.myId();
+    document.querySelectorAll('article').forEach((a) => {
+      let sp = a.querySelector('.xdt-fyl');
+      const info = me && XDT.articleInfo && XDT.articleInfo(a);
+      const rec = info && XDT.tweets.get(info.id);
+      const left = rec && rec.authorId === me && !rec.rt ? FY_MAX - (Date.now() - XDT.snowTime(info.id)) : -1;
+      if (!(left > 0)) { if (sp) sp.remove(); return; }
+      const tl = Array.from(a.querySelectorAll('a[href*="/status/"] time')).map((t) => t.closest('a')).find((l) => l && (l.getAttribute('href') || '').indexOf('/status/' + info.id) !== -1 && !l.closest('[data-testid="quoteTweet"]'));
+      if (!tl) { if (sp) sp.remove(); return; }
+      if (!sp) { sp = document.createElement('span'); sp.className = 'xdt-fyl'; }
+      if (sp.previousSibling !== tl) tl.after(sp);
+      const txt = fmtLeft(left);
+      if (sp.textContent !== txt) { sp.textContent = txt; sp.title = t('自分のポストが「おすすめ」に出る候補になれるのは、投稿から48時間までです(X の公開コードの MAX_POST_AGE)。'); }
+    });
+  }
+  extras.push(processFyLeft);
+
+  /* ============================ 投稿画面の情報(文字数・前のポストからの時間・注意) ============================ */
+  // 文字数: X の数え方(twitter-text v3)。全角などは2、URL は長さに関係なく23、絵文字は2。上限は 280(Premium は長文可)
+  const URL_RE = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?/gi;
+  const w1 = (cp) => (cp <= 4351) || (cp >= 8192 && cp <= 8205) || (cp >= 8208 && cp <= 8223) || (cp >= 8242 && cp <= 8247);
+  const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  function xLength(text) {
+    let s = String(text || '').normalize('NFC'), n = 0;
+    s = s.replace(URL_RE, (u) => { if (!/^https?:\/\//i.test(u) && !/\.(com|net|org|jp|io|co|me|ly|be|tv|gg|app|dev|info|xyz)(\/|$)/i.test(u)) return u; n += 23; return ' '.repeat(0); });
+    const parts = seg ? Array.from(seg.segment(s), (x) => x.segment) : Array.from(s);
+    for (const g of parts) {
+      if (/\p{Extended_Pictographic}/u.test(g)) { n += 2; continue; }
+      for (const ch of g) n += w1(ch.codePointAt(0)) ? 1 : 2;
+    }
+    return n;
+  }
+  XDT.xLength = xLength;
+  // おねだり(返信・リポスト・いいね・クリックを頼む)の言い回し。X は PROMOTES_REPLIES / SHARES / CLICKS のラベルで、その分の点数を0にする
+  const BAIT = [
+    /(RT|ＲＴ|リツイート|リポスト|拡散)(して|お願い|希望|求む|よろしく|頼む|ください)/i, /(いいね|ふぁぼ|ファボ)(して|お願い|ください|ちょうだい|よろしく|押して)/,
+    /(リプ|リプライ|返信|コメント)(して|お願い|ください|ちょうだい|待って|よろしく|で教えて)/, /(引用|シェア)(して|お願い|ください)/,
+    /(リンク|URL)(を)?(踏んで|クリックして|タップして|見て)/, /(プロフ|固定)(を)?(見て|チェック)/,
+    /\b(like|rt|retweet|repost|share)\s+(this\s+)?if\b/i, /\b(reply|comment)\s+(with|below|if)\b/i, /\b(retweet|repost|share)\s+(this|please)\b/i, /\b(click|tap)\s+(the\s+)?link\b/i, /\bcopy\s+(this|the)\s+link\b/i,
+  ];
+  const HASH_RE = /(^|[\s　])[#＃][^\s#＃　]+/g;
+  // 自分の直近のポスト(このページで読み込んだ分。リポストは除く)の時刻
+  function myLastPostTime() {
+    const me = XDT.myId && XDT.myId();
+    if (!me || !XDT.tweets) return 0;
+    let best = 0;
+    XDT.tweets.forEach((r) => { if (r && r.authorId === me && !r.rt && r.id) { const tm = XDT.snowTime(r.id); if (tm > best && tm <= Date.now() + 60e3) best = tm; } });
+    return best;
+  }
+  const fmtAgo = (ms) => {
+    const en = window.XI18N && window.XI18N.on(), m = Math.floor(ms / 60e3);
+    if (m < 60) return en ? `${m}m` : `${m}分`;
+    const h = Math.floor(m / 60); if (h < 48) return en ? `${h}h ${m % 60}m` : `${h}時間${m % 60 ? (m % 60) + '分' : ''}`;
+    return en ? `${Math.floor(h / 24)}d` : `${Math.floor(h / 24)}日`;
+  };
+  function processComposeInfo() {
+    const any = S.composeCount || S.composeGap || S.composeBait;
+    document.querySelectorAll('[data-testid="toolBar"]').forEach((tb) => {
+      const root = tb.parentElement;
+      if (!root) return;
+      let el = root.querySelector(':scope > .xdt-cinfo');
+      const box = composeRoot(tb);
+      const eds = any ? Array.from(box.querySelectorAll('[data-testid^="tweetTextarea_"][contenteditable="true"],[data-testid^="tweetTextarea_"] [contenteditable="true"]')).filter((e, i, arr) => !arr.some((o) => o !== e && o.contains(e))) : [];
+      if (!eds.length) { if (el) el.remove(); return; }
+      const texts = eds.map((e) => (e.innerText || e.textContent || '').replace(/​/g, '').trim());
+      const items = [];
+      if (S.composeCount) {
+        texts.forEach((s, i) => {
+          const n = xLength(s);
+          items.push([n > 280 ? 'bad' : n > 260 ? 'warn' : 'ok', (eds.length > 1 ? `${i + 1}: ` : '') + `${n}/280`, t('X の数え方での文字数(全角・絵文字は2、URLは23)。280を超える長文は Premium のみ投稿できます。')]);
+        });
+      }
+      if (S.composeGap) {
+        const last = myLastPostTime();
+        if (last) {
+          const ago = Date.now() - last;
+          const en = window.XI18N && window.XI18N.on();
+          items.push([ago < 3600e3 ? 'warn' : 'ok', en ? `Last post: ${fmtAgo(ago)} ago` : `前の自分のポストから ${fmtAgo(ago)}`, t('同じ人のポストが同じ「おすすめ」に並ぶと、2件目以降は評価が下がります(2件目 62.5%・3件目 43.75%…最低25%。X の公開コード)。間を空けると重なりにくくなります。前のポストの時刻は、このページで読み込んだ自分のポストから求めています。')]);
+        }
+      }
+      if (S.composeBait) {
+        const all = texts.join('\n');
+        const hit = BAIT.map((re) => (all.match(re) || [])[0]).filter(Boolean);
+        if (hit.length) items.push(['bad', t('⚠ おねだり表現') + `「${hit[0]}」`, t('「RTして」「返信して」「リンクを踏んで」のようなお願いは、X のラベル(PROMOTES_REPLIES / SHARES / CLICKS)の対象になり、付くと返信・共有・クリックの分の点数が0になります。')]);
+        const tags = (all.match(HASH_RE) || []).length;
+        if (tags >= 3) items.push(['warn', t('⚠ ハッシュタグ') + ` ${tags}`, t('ハッシュタグは「おすすめ」の点数には加算されません。付けすぎるとスパムのように見えやすくなります。')]);
+      }
+      if (!items.length) { if (el) el.remove(); return; }
+      if (!el) { el = document.createElement('div'); el.className = 'xdt-cinfo'; root.insertBefore(el, tb); }
+      const sig = JSON.stringify(items);
+      if (el.dataset.sig === sig) return;
+      el.dataset.sig = sig;
+      el.textContent = '';
+      items.forEach(([lv, txt, tip]) => { const c = document.createElement('span'); c.className = 'xdt-ci xdt-ci-' + lv; c.textContent = txt; c.title = tip; el.appendChild(c); });
+    });
+    if (!any) document.querySelectorAll('.xdt-cinfo').forEach((e) => e.remove());
+  }
+  extras.push(processComposeInfo);
+  // 入力のたびに表示を更新する(入力欄の文字の変化は、ふだんの再適用では拾いにくいため)
+  document.addEventListener('input', (e) => {
+    if (!(S.composeCount || S.composeBait) || !(e.target instanceof Element) || !e.target.closest('[data-testid^="tweetTextarea_"]')) return;
+    try { processComposeInfo(); } catch (er) {}
+  }, true);
+
+  /* ============================ スレッドで「投稿者の返信だけ表示」 ============================ */
+  let aoPath = '', aoOn = false;
+  function processAuthorOnly() {
+    const m = location.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)\/?$/);
+    if (location.pathname !== aoPath) { aoPath = location.pathname; aoOn = false; }
+    const bars = document.querySelectorAll('.xdt-ao');
+    if (!S.authorOnly || !m) {
+      bars.forEach((b) => b.remove());
+      document.querySelectorAll('.xdt-aoh').forEach((c) => c.classList.remove('xdt-aoh'));
+      return;
+    }
+    const author = m[1].toLowerCase(), id = m[2];
+    const col = document.querySelector('[data-testid="primaryColumn"]');
+    if (!col) return;
+    const focal = Array.from(col.querySelectorAll('article')).find((a) => { const i = XDT.articleInfo && XDT.articleInfo(a); return i && i.id === id && !a.closest('[data-testid="quoteTweet"]'); });
+    const fcell = focal && focal.closest('[data-testid="cellInnerDiv"]');
+    if (fcell) {
+      let bar = fcell.querySelector('.xdt-ao');
+      bars.forEach((b) => { if (b !== bar) b.remove(); });
+      if (!bar) {
+        bar = document.createElement('div'); bar.className = 'xdt-ao';
+        const btn = document.createElement('button'); btn.type = 'button';
+        btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); aoOn = !aoOn; processAuthorOnly(); });
+        bar.appendChild(btn);
+        fcell.appendChild(bar);
+      }
+      const b = bar.firstChild, label = aoOn ? t('すべての返信を表示') : t('投稿者の返信だけ表示');
+      if (b.textContent !== label) b.textContent = label;
+      b.classList.toggle('on', aoOn);
+    }
+    // 中心のポストより下の返信のうち、投稿者以外のものを隠す(返信の続きを読み込むボタンなど、ポストでない行は残す)
+    let after = !fcell; // 中心のポストが画面外で読み込まれていないとき(下までスクロールしたとき)は、見えている行はすべて返信
+    col.querySelectorAll('[data-testid="cellInnerDiv"]').forEach((c) => {
+      if (c === fcell) { after = true; c.classList.remove('xdt-aoh'); return; }
+      let hide = false;
+      if (aoOn && after) {
+        const art = c.querySelector('article');
+        const i = art && XDT.articleInfo && XDT.articleInfo(art);
+        hide = !!(art && (!i || i.author.toLowerCase() !== author));
+      }
+      if (c.classList.contains('xdt-aoh') !== hide) c.classList.toggle('xdt-aoh', hide);
+    });
+  }
+  extras.push(processAuthorOnly);
+
   /* ============================ 設定の切り替え時の後片付け ============================ */
   XDT.extraReset = () => {
     document.querySelectorAll('.xdt-as').forEach((e) => e.remove());
+    if (!S.noCrop) resetNoCrop();
+    if (!S.showAlt) document.querySelectorAll('.xdt-alt').forEach((e) => e.remove());
+    if (!S.fyLeft) document.querySelectorAll('.xdt-fyl').forEach((e) => e.remove());
+    document.querySelectorAll('.xdt-cinfo').forEach((e) => e.remove());
     if (!S.linkExpand) document.querySelectorAll('a[data-xdt-exp]').forEach((a) => {
       if (a.dataset.xdtTco) a.setAttribute('href', a.dataset.xdtTco);
       a.querySelectorAll(':scope > .xdt-tcou').forEach((s) => s.remove());

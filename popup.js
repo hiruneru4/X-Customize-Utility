@@ -23,6 +23,8 @@ const DEFAULTS = {
   safeMode: false, updateCheck: true,
   lang: 'auto', linkExpand: true, copyText: true, cleanShareUrl: true, hideNewPosts: false, postConfirm: false, newTabProfile: false,
   showHiddenReplies: false, composeAs: true, ctxSearch: true,
+  // 2026-12 第2弾(画像・投稿画面・スレッド)
+  zoomSave: true, ctxMute: true, noCrop: false, showAlt: true, fyLeft: true, composeCount: true, composeGap: true, composeBait: true, authorOnly: true,
 };
 
 const $ = (s) => document.querySelector(s);

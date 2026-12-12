@@ -126,26 +126,45 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
-// ---- 右クリックメニュー: 選んだ文字を X で検索(項目が1つだけなので、拡張機能名のフォルダにまとめられず直接並ぶ) ----
+// ---- 右クリックメニュー: 選んだ文字を X で検索 / ミュートに追加 ----
+// 項目が1つだけなら拡張機能名のフォルダにまとめられず直接並ぶ。「ミュートに追加」は x.com のページだけに出すので、
+// x.com 以外では検索の1項目だけ(直接並ぶ)、x.com では2項目(拡張機能名のフォルダの中)になる。
 const uiLang = (v) => (v === 'ja' || v === 'en' ? v : /^ja\b/i.test((chrome.i18n && chrome.i18n.getUILanguage && chrome.i18n.getUILanguage()) || '') ? 'ja' : 'en');
+const X_PAGES = ['https://x.com/*', 'https://twitter.com/*'];
 let ctxBusy = Promise.resolve();
 function buildContextMenus() {
   if (!chrome.contextMenus) return;
   ctxBusy = ctxBusy.then(async () => {
-    const s = await chrome.storage.sync.get({ ctxSearch: true, lang: 'auto' });
+    const s = await chrome.storage.sync.get({ ctxSearch: true, ctxMute: true, lang: 'auto' });
     const en = uiLang(s.lang) === 'en';
     await new Promise((r) => chrome.contextMenus.removeAll(() => { void chrome.runtime.lastError; r(); }));
-    // 項目を2つ以上作ると拡張機能名のフォルダにまとめられるので、検索の1項目だけにする
     if (s.ctxSearch) chrome.contextMenus.create({ id: 'xdt-search', title: en ? 'Search X for "%s"' : '「%s」を X で検索', contexts: ['selection'] }, () => void chrome.runtime.lastError);
+    if (s.ctxMute) chrome.contextMenus.create({ id: 'xdt-mute', title: en ? 'Add "%s" to Advanced mute' : '「%s」を高度なミュートに追加', contexts: ['selection'], documentUrlPatterns: X_PAGES }, () => void chrome.runtime.lastError);
   }).catch(() => {});
 }
 chrome.runtime.onInstalled.addListener(buildContextMenus);
 chrome.runtime.onStartup.addListener(buildContextMenus);
-chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && (ch.ctxSearch || ch.lang)) buildContextMenus(); });
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'sync' && (ch.ctxSearch || ch.ctxMute || ch.lang)) buildContextMenus(); });
 if (chrome.contextMenus) chrome.contextMenus.onClicked.addListener((info, tab) => {
   const text = String(info.selectionText || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   if (!text) return;
-  if (info.menuItemId !== 'xdt-search') return;
-  const url = 'https://x.com/search?q=' + encodeURIComponent(text) + '&src=typed_query';
-  chrome.tabs.create(tab && tab.index != null ? { url, index: tab.index + 1, openerTabId: tab.id } : { url });
+  if (info.menuItemId === 'xdt-search') {
+    const url = 'https://x.com/search?q=' + encodeURIComponent(text) + '&src=typed_query';
+    chrome.tabs.create(tab && tab.index != null ? { url, index: tab.index + 1, openerTabId: tab.id } : { url });
+    return;
+  }
+  if (info.menuItemId === 'xdt-mute') {
+    // ツールの「高度なミュート」(muteRules)に追加。正規表現や @ で始まる語として解釈されないよう、そのままの語句で足す
+    const word = text.slice(0, 100);
+    chrome.storage.sync.get({ muteRules: [], lang: 'auto' }, (v) => {
+      const en = uiLang(v.lang) === 'en';
+      const list = Array.isArray(v.muteRules) ? v.muteRules.slice() : [];
+      const has = list.some((r) => String(typeof r === 'string' ? r : (r && r.t) || '').trim().toLowerCase() === word.toLowerCase());
+      const toast = (m) => { if (tab && tab.id != null) chrome.tabs.sendMessage(tab.id, { type: 'xdtToast', text: m }, { frameId: 0 }, () => void chrome.runtime.lastError); };
+      if (has) { toast(en ? `"${word}" is already muted` : `「${word}」はミュート済みです`); return; }
+      list.push(word);
+      if (JSON.stringify(list).length > 7000) { toast(en ? 'Mute list is full. Remove unused words in the settings.' : 'ミュートの保存容量の上限です。設定画面で不要な語句を削除してください'); return; }
+      chrome.storage.sync.set({ muteRules: list }, () => toast(chrome.runtime.lastError ? (en ? 'Could not add to mute' : 'ミュートに追加できませんでした') : (en ? `Muted "${word}"` : `「${word}」をミュートに追加しました`)));
+    });
+  }
 });

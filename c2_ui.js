@@ -61,6 +61,7 @@
     const m = (link.getAttribute('href') || '').match(/^\/([^/]+)\/status\/(\d+)/);
     return m ? { author: m[1], id: m[2] } : null;
   }
+  XDT.articleInfo = articleInfo; // c3_extra.js でも使う
   const profileSegs = ['with_replies', 'replies', 'highlights', 'media', 'articles', 'likes', 'superfollows', 'reposts'];
   const RESERVED = new Set(['home', 'explore', 'notifications', 'messages', 'i', 'settings', 'search', 'compose', 'login', 'signup', 'tos', 'privacy', 'about', 'jobs', 'hashtag', 'intent', 'share', 'lists', 'bookmarks', 'communities', 'premium', 'verified', 'account', 'download', 'logout']);
   // プロフィールのタブ(ポスト/返信/メディア/すべて 等)は種類が多いので、プロフィールではないページだけを除外する
@@ -947,9 +948,20 @@
     closeZoom();
     const ov = document.createElement('div');
     ov.className = 'xdt-zoom';
-    ov.innerHTML = '<img alt="" draggable="false"><button type="button" class="xdt-zoom-x" title="閉じる(Esc)">✕</button><div class="xdt-zoom-h">ホイール: 拡大縮小 / ドラッグ: 移動 / ダブルクリック: 戻す・拡大 / Esc: 閉じる</div>';
+    ov.innerHTML = '<img alt="" draggable="false"><button type="button" class="xdt-zoom-x" title="閉じる(Esc)">✕</button>' + (S.zoomSave ? '<button type="button" class="xdt-zoom-s" title="この画像を原寸(元の大きさ)で保存">⬇ 原寸で保存</button>' : '') + '<div class="xdt-zoom-h">ホイール: 拡大縮小 / ドラッグ: 移動 / ダブルクリック: 戻す・拡大 / Esc: 閉じる</div>';
     const im = ov.querySelector('img');
     im.src = (img.currentSrc || img.src).replace(/name=\w+/, 'name=orig').replace(/_(normal|bigger|mini|200x200|400x400|reasonably_small)(\.\w+)$/, '$2');
+    // 原寸で保存: ポストの画像は X/{投稿者}/{ポストID}_{番号}、プロフィールの画像は X/{ユーザー}/profile または header
+    const sv = ov.querySelector('.xdt-zoom-s');
+    if (sv) sv.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const u = im.src, fm = u.match(/[?&]format=(\w+)/), em = u.split('?')[0].match(/\.(\w+)$/);
+      const ext = (fm && fm[1]) || (em && em[1]) || 'jpg';
+      const pm = location.pathname.match(/^\/([^/]+)\/status\/(\d+)\/photo\/(\d+)/), hm = location.pathname.match(/^\/([^/]+)\/(photo|header_photo)/);
+      const base = (u.split('?')[0].split('/').pop() || 'image').replace(/\.\w+$/, '');
+      const filename = pm ? `X/${pm[1]}/${pm[2]}_${pm[3]}.${ext}` : hm ? `X/${hm[1]}/${hm[2] === 'photo' ? 'profile' : 'header'}_${base}.${ext}` : `X/${base}.${ext}`;
+      try { chrome.runtime.sendMessage({ type: 'download', items: [{ url: u, filename }] }, () => void chrome.runtime.lastError); sv.textContent = '✔ 保存しました'; } catch (er) { sv.textContent = '✖ 保存できませんでした'; }
+    });
     let s = 1, tx = 0, ty = 0, drag = null;
     const paint = () => { im.style.transform = `translate(-50%,-50%) translate(${tx}px,${ty}px) scale(${s})`; im.style.cursor = s > 1 ? 'grab' : 'zoom-in'; };
     const zoomAt = (x, y, ns) => {
