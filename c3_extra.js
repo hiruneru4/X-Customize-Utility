@@ -272,7 +272,7 @@
         if (box.dataset.k !== key) { box.dataset.k = key; box.open = altOpen.has(key); }
         const sm = box.firstElementChild, body = box.lastElementChild;
         if (sm.textContent !== head) sm.textContent = head;
-        if (sm.title !== tip) sm.title = tip;
+        window.XTIP.set(sm, tip);
         if (body.textContent !== txt) body.textContent = txt;
         keep.add(box);
       });
@@ -421,7 +421,7 @@
     if (!S.linkExpand) document.querySelectorAll('a[data-xdt-exp]').forEach((a) => {
       if (a.dataset.xdtTco) a.setAttribute('href', a.dataset.xdtTco);
       a.querySelectorAll(':scope > .xdt-tcou').forEach((s) => s.remove());
-      if (a.getAttribute('title') === a.dataset.xdtExp) a.removeAttribute('title');
+      if ((a.getAttribute('title') || '').replace(/\n/g, '') === a.dataset.xdtExp) { a.removeAttribute('title'); delete a.xdtTip; }
       delete a.dataset.xdtExp; delete a.dataset.xdtTco; delete a.dataset.xdtFull; delete a.dataset.xdtFs;
     });
     if (!S.postConfirm) closeConfirm();

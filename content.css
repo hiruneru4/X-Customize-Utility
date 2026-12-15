@@ -365,7 +365,8 @@ a[data-xdt-full="1"] > .xdt-tcou { word-break: break-all; }
 .xdt-alt[open] > summary::after { content: " ▾"; }
 .xdt-alt > summary:hover { background: rgba(29,155,240,.22); }
 .xdt-altt { margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: rgba(29,155,240,.08); white-space: pre-wrap; overflow-wrap: anywhere; }
-.xdt-vw { display: inline-flex; align-items: center; min-height: 20px; line-height: 16px; white-space: nowrap; }
+.xdt-vw { display: inline-flex; align-items: center; min-height: 20px; line-height: 16px; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.xdt-vw:hover { color: rgb(29,155,240) !important; }
 .xdt-vw svg { width: 18.75px; height: 18.75px; flex: none; fill: currentColor; }
 .xdt-vn { margin-left: 4px; font-variant-numeric: tabular-nums; }
 .xdt-fyt { margin-left: 4px; opacity: .85; white-space: nowrap; }

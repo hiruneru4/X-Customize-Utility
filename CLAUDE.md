@@ -15,6 +15,7 @@ x.com（旧 Twitter）向けの Chrome / Firefox 拡張機能（Manifest V3）�
 | `c2_ui.js` | コンテンツ側その2。**UI の追加・非表示・メニュー・各種 processor**。`window.XDT` を共有して使う。 |
 | `c3_extra.js` | コンテンツ側その3。短縮URLの展開・文章コピー・新着案内の非表示・投稿前の確認・プロフィールを新しいタブで開く・隠された返信・「@○○として投稿」・ALT表示・投稿画面の情報(文字数/前のポストからの時間/おねだり注意)・投稿者の返信だけ表示。processor は `XDT.extras` に足し、設定切り替え時の後片付けは `XDT.extraReset`。 |
 | `i18n.js` | 英語表示。日本語→英語の辞書で `.xdt-*` の表示とポップアップを訳す。`window.XI18N`（`XDT` は作らない。c1 のガードに当たるため）。設定は `lang`（auto/ja/en）。 |
+| `tips.js` | カーソルを乗せたときの説明文（`title`）を全角28文字ほどで改行する。x.com と設定画面の両方で読み込む。`title` を毎回比べて書き直す箇所は、`el.title = …` ではなく `window.XTIP.set(el, 文)` を使う（改行を入れた文と比べて書き直し続けるのを防ぐ）。 |
 | `background.js` | サービスワーカー（Firefox では background scripts）。JSバンドル取得・メディア保存・外部AI判定(Vision/OpenAI)の中継・新しいバージョンの確認(GitHub Releases、12時間ごと。`chrome.storage.local.update` に保存)・右クリックメニュー（X で検索はどのページでも1項目で直接並ぶ。「高度なミュートに追加」は `documentUrlPatterns` で x.com だけに出すので、x.com では2項目になり拡張機能名のフォルダにまとまる）。 |
 | `build.py` | 配布用 zip（Chrome 用 / Firefox 用）を作る。 |
 | `popup.html` / `popup.js` / `popup.css` | 設定画面（ポップアップ／サイドパネル共通。`?dock=1` でサイドパネル）。 |
@@ -22,7 +23,7 @@ x.com（旧 Twitter）向けの Chrome / Firefox 拡張機能（Manifest V3）�
 | `rules.json` | declarativeNetRequest。内部確認用の非表示iframeのヘッダ調整。 |
 | `manifest.json` | MV3 マニフェスト。`version` はここで管理。 |
 
-`i18n.js` → `c1_core.js` → `c2_ui.js` → `c3_extra.js` の順で注入され、`window.XDT` という単一の名前空間を共有する（c1 が土台を作り、c2・c3 が UI を足す）。
+`i18n.js` → `tips.js` → `c1_core.js` → `c2_ui.js` → `c3_extra.js` の順で注入され、`window.XDT` という単一の名前空間を共有する（c1 が土台を作り、c2・c3 が UI を足す）。
 英語表示で、表示中の文字と日本語の文字を比べて書き換える箇所は、比べる側も `T()`（c2）/ `t()`（c3）で訳すこと（訳した文字と日本語を比べると毎回書き換えて止まらなくなる）。
 
 ## アーキテクチャの要点
@@ -68,7 +69,7 @@ Firefox: `about:debugging#/runtime/this-firefox` → 「一時的なアドオン
 
 ### チェック項目の定番
 ```bash
-for f in i18n.js c1_core.js c2_ui.js c3_extra.js popup.js background.js injected.js; do node --check "$f"; done   # 構文
+for f in i18n.js tips.js c1_core.js c2_ui.js c3_extra.js popup.js background.js injected.js; do node --check "$f"; done   # 構文
 # DEFAULTS parity: c1_core.js と popup.js の DEFAULTS キー集合が完全一致すること
 ```
 

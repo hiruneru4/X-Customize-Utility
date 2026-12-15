@@ -203,7 +203,7 @@
       if (!sp) sp = document.createElement('span');
       sp.className = 'xdt-relb xdt-' + rl[0];
       if (sp.textContent !== T(rl[1])) sp.textContent = T(rl[1]);
-      if (sp.title !== T(rl[2])) sp.title = T(rl[2]);
+      window.XTIP.set(sp, T(rl[2]));
       if (isHover) {
         // アイコンとフォローボタンの間(横並びのとき)、そうでなければフォローボタンの下に置く。フォロー数の行には入れない
         const av = row.querySelector('[data-testid^="UserAvatar-Container"]');
@@ -297,7 +297,7 @@
     if (!span) { span = document.createElement('span'); span.textContent = ''; }
     span.className = 'xdt-relb xdt-' + rl[0];
     if (span.textContent !== T(rl[1])) span.textContent = T(rl[1]);
-    if (span.title !== T(rl[2] || '')) span.title = T(rl[2] || '');
+    window.XTIP.set(span, T(rl[2] || ''));
     let after = null, host = null;
     if (detail) { after = un.querySelector('[data-testid="icon-verified"]'); host = un.querySelector('div[dir="ltr"],div[dir="auto"]') || un; }
     else { const t = un.querySelector('time'); after = t && t.closest('a'); }
@@ -401,6 +401,18 @@
     const x = n / u[0];
     return (x >= 100 ? Math.floor(x) : Math.floor(x * 10) / 10) + u[1];
   }
+  // ポスト アナリティクスを、ページを読み込み直さずに開く(X の画面切り替えに、アドレスが変わったことを知らせる)
+  function openAnalytics(link) {
+    const href = link.getAttribute('href'), art = link.closest('article');
+    const own = art && art.querySelector(`a[href="${href}"]:not(.xdt-vw)`);
+    if (own) { own.click(); return; } // X のリンクが残っていれば、それを使う
+    history.pushState(null, '', href);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    // X が反応しなかったとき(画面が変わらず、重ねた画面も出ない)は、普通に移動する
+    setTimeout(() => {
+      if (location.pathname === href && art && art.isConnected && !document.querySelector('[aria-modal="true"],[role="dialog"]')) location.assign(href);
+    }, 2000);
+  }
   function processViewCount(a, rec, info) {
     let v = a.querySelector('.xdt-view');
     if (!S.showViews) { if (v) v.remove(); return; }
@@ -408,24 +420,35 @@
     if (!group) return; // 再描画の途中は触らない
     const n = (rec && rec.counts && rec.counts.view) || parseAria(group.getAttribute('aria-label') || '').view || 0;
     // ポストの詳細では X が日時の下に出す。X がまだタイムラインに数を出している場合も重ねない
-    const detail = new RegExp('/status/' + info.id + '(/|$)').test(location.pathname);
-    const native = Array.from(group.querySelectorAll('a[href$="/analytics"]')).some((e) => /\d/.test(e.textContent || ''));
+    // (アナリティクスを重ねて開いている間は、後ろのタイムラインの表示をそのままにする)
+    const detail = new RegExp('/status/' + info.id + '(/|$)').test(location.pathname) && !(v && /\/analytics$/.test(location.pathname));
+    const native = Array.from(group.querySelectorAll('a[href$="/analytics"]:not(.xdt-vw)')).some((e) => /\d/.test(e.textContent || ''));
     const like = group.querySelector('[data-testid="like"],[data-testid="unlike"]');
     let cell = like;
     while (cell && cell.parentElement && cell.parentElement !== group) cell = cell.parentElement;
     if (!n || detail || native || !cell) { if (v) v.remove(); return; }
     if (!v) {
       v = document.createElement('div');
-      v.innerHTML = `<span class="xdt-vw">${VIEW_SVG}<span class="xdt-vn" data-xdt-raw="1"></span></span>`;
+      v.innerHTML = `<a class="xdt-vw" role="link">${VIEW_SVG}<span class="xdt-vn" data-xdt-raw="1"></span></a>`;
+      const l = v.firstElementChild;
+      l.addEventListener('click', (e) => {
+        e.stopPropagation(); // X に伝わるとポストの詳細が開いてしまう
+        if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // Ctrl+クリックなどは、リンクとして新しいタブで開く
+        e.preventDefault();
+        openAnalytics(l);
+      });
+      l.addEventListener('auxclick', (e) => e.stopPropagation());
     }
+    const href = `/${info.author}/status/${info.id}/analytics`;
+    if (v.firstElementChild.getAttribute('href') !== href) v.firstElementChild.setAttribute('href', href);
     // 並びの幅をそろえるため、いいねのマスと同じクラスを使う
     const cls = 'xdt-view ' + String(cell.className || '').split(/\s+/).filter((c) => c && c.indexOf('xdt-') !== 0).join(' ');
     if (v.className !== cls) v.className = cls;
     if (cell.nextSibling !== v) cell.after(v);
     const w = v.firstElementChild, num = w.lastElementChild, svg = w.firstElementChild;
-    const txt = viewText(n), title = T(`インプレッション ${fmt(n)}`);
+    const txt = viewText(n), title = T(`インプレッション ${fmt(n)}`) + ' / ' + T('クリックでポスト アナリティクスを表示');
     if (num.textContent !== txt) num.textContent = txt;
-    if (w.title !== title) w.title = title;
+    window.XTIP.set(w, title);
     // 色・書体・間隔は、隣の返信ボタンといいね数に合わせる
     const ref = like.querySelector('[data-testid="app-text-transition-container"]') || group.querySelector('[data-testid="app-text-transition-container"]');
     const rt = ref && textNodes(ref).find((x) => x.data.trim()), cs = getComputedStyle((rt && rt.parentElement) || ref || like);
@@ -512,7 +535,7 @@
         const n = rec.edit.ids.length - 1, lt = new Date(XDT.snowTime(rec.edit.ids[rec.edit.ids.length - 1]));
         const txt = `✎${n}`, title = `編集 ${n}回 / 最終 ${lt.toLocaleString('ja-JP')}`;
         if (em.textContent !== txt) em.textContent = txt;
-        if (em.title !== title) em.title = title;
+        window.XTIP.set(em, title);
         if (host.nextSibling !== em) host.after(em);
       } else if (em) em.remove();
     } else if (em) em.remove();
@@ -522,7 +545,7 @@
     if (S.showLocation && detail) {
       const u = users.get(info.author.toLowerCase());
       if (u && u.basedIn) {
-        const host = a.querySelector('a[href$="/analytics"]');
+        const host = a.querySelector('a[href$="/analytics"]:not(.xdt-vw)');
         const h = ` · ${u.basedIn}`;
         if (host) {
           if (!loc) { loc = document.createElement('span'); loc.className = 'xdt-loc'; }
@@ -2094,7 +2117,7 @@
   const METRICS = [
     ['reply', '[data-testid="reply"]'], ['repost', '[data-testid="retweet"],[data-testid="unretweet"],a[href$="/retweets"]'],
     ['quote', 'a[href$="/quotes"],a[href$="/retweets/with_comments"]'], ['like', '[data-testid="like"],[data-testid="unlike"],a[href$="/likes"]'],
-    ['bookmark', '[data-testid="bookmark"],[data-testid="removeBookmark"]'], ['view', 'a[href$="/analytics"]'],
+    ['bookmark', '[data-testid="bookmark"],[data-testid="removeBookmark"]'], ['view', 'a[href$="/analytics"]:not(.xdt-vw)'],
   ];
   function applyMetrics(a, rec) {
     const g = getGroup(a);

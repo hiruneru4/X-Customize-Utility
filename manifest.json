@@ -72,6 +72,7 @@
       ],
       "js": [
         "i18n.js",
+        "tips.js",
         "c1_core.js",
         "c2_ui.js",
         "c3_extra.js"
