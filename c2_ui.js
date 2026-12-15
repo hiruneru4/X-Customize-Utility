@@ -401,17 +401,11 @@
     const x = n / u[0];
     return (x >= 100 ? Math.floor(x) : Math.floor(x * 10) / 10) + u[1];
   }
-  // ポスト アナリティクスを、ページを読み込み直さずに開く(X の画面切り替えに、アドレスが変わったことを知らせる)
-  function openAnalytics(link) {
+  // ポストの詳細を開く。X 自身の日時のリンクを押すので、ページを読み込み直さずに開ける
+  function openPost(link) {
     const href = link.getAttribute('href'), art = link.closest('article');
     const own = art && art.querySelector(`a[href="${href}"]:not(.xdt-vw)`);
-    if (own) { own.click(); return; } // X のリンクが残っていれば、それを使う
-    history.pushState(null, '', href);
-    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-    // X が反応しなかったとき(画面が変わらず、重ねた画面も出ない)は、普通に移動する
-    setTimeout(() => {
-      if (location.pathname === href && art && art.isConnected && !document.querySelector('[aria-modal="true"],[role="dialog"]')) location.assign(href);
-    }, 2000);
+    if (own) own.click(); else location.assign(href);
   }
   function processViewCount(a, rec, info) {
     let v = a.querySelector('.xdt-view');
@@ -420,9 +414,8 @@
     if (!group) return; // 再描画の途中は触らない
     const n = (rec && rec.counts && rec.counts.view) || parseAria(group.getAttribute('aria-label') || '').view || 0;
     // ポストの詳細では X が日時の下に出す。X がまだタイムラインに数を出している場合も重ねない
-    // (アナリティクスを重ねて開いている間は、後ろのタイムラインの表示をそのままにする)
-    const detail = new RegExp('/status/' + info.id + '(/|$)').test(location.pathname) && !(v && /\/analytics$/.test(location.pathname));
-    const native = Array.from(group.querySelectorAll('a[href$="/analytics"]:not(.xdt-vw)')).some((e) => /\d/.test(e.textContent || ''));
+    const detail = new RegExp('/status/' + info.id + '(/|$)').test(location.pathname);
+    const native = Array.from(group.querySelectorAll('a[href$="/analytics"]')).some((e) => /\d/.test(e.textContent || ''));
     const like = group.querySelector('[data-testid="like"],[data-testid="unlike"]');
     let cell = like;
     while (cell && cell.parentElement && cell.parentElement !== group) cell = cell.parentElement;
@@ -432,21 +425,21 @@
       v.innerHTML = `<a class="xdt-vw" role="link">${VIEW_SVG}<span class="xdt-vn" data-xdt-raw="1"></span></a>`;
       const l = v.firstElementChild;
       l.addEventListener('click', (e) => {
-        e.stopPropagation(); // X に伝わるとポストの詳細が開いてしまう
+        e.stopPropagation(); // 二重に開かないよう、X には伝えない
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // Ctrl+クリックなどは、リンクとして新しいタブで開く
         e.preventDefault();
-        openAnalytics(l);
+        openPost(l);
       });
       l.addEventListener('auxclick', (e) => e.stopPropagation());
     }
-    const href = `/${info.author}/status/${info.id}/analytics`;
+    const href = `/${info.author}/status/${info.id}`;
     if (v.firstElementChild.getAttribute('href') !== href) v.firstElementChild.setAttribute('href', href);
     // 並びの幅をそろえるため、いいねのマスと同じクラスを使う
     const cls = 'xdt-view ' + String(cell.className || '').split(/\s+/).filter((c) => c && c.indexOf('xdt-') !== 0).join(' ');
     if (v.className !== cls) v.className = cls;
     if (cell.nextSibling !== v) cell.after(v);
     const w = v.firstElementChild, num = w.lastElementChild, svg = w.firstElementChild;
-    const txt = viewText(n), title = T(`インプレッション ${fmt(n)}`) + ' / ' + T('クリックでポスト アナリティクスを表示');
+    const txt = viewText(n), title = T(`インプレッション ${fmt(n)}`);
     if (num.textContent !== txt) num.textContent = txt;
     window.XTIP.set(w, title);
     // 色・書体・間隔は、隣の返信ボタンといいね数に合わせる
@@ -545,7 +538,7 @@
     if (S.showLocation && detail) {
       const u = users.get(info.author.toLowerCase());
       if (u && u.basedIn) {
-        const host = a.querySelector('a[href$="/analytics"]:not(.xdt-vw)');
+        const host = a.querySelector('a[href$="/analytics"]');
         const h = ` · ${u.basedIn}`;
         if (host) {
           if (!loc) { loc = document.createElement('span'); loc.className = 'xdt-loc'; }
@@ -2117,7 +2110,7 @@
   const METRICS = [
     ['reply', '[data-testid="reply"]'], ['repost', '[data-testid="retweet"],[data-testid="unretweet"],a[href$="/retweets"]'],
     ['quote', 'a[href$="/quotes"],a[href$="/retweets/with_comments"]'], ['like', '[data-testid="like"],[data-testid="unlike"],a[href$="/likes"]'],
-    ['bookmark', '[data-testid="bookmark"],[data-testid="removeBookmark"]'], ['view', 'a[href$="/analytics"]:not(.xdt-vw)'],
+    ['bookmark', '[data-testid="bookmark"],[data-testid="removeBookmark"]'], ['view', 'a[href$="/analytics"]'],
   ];
   function applyMetrics(a, rec) {
     const g = getGroup(a);

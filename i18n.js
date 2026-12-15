@@ -103,7 +103,7 @@
     "⚠ おねだり表現": "⚠ Engagement bait ", "⚠ ハッシュタグ": "⚠ Hashtags",
     "「RTして」「返信して」「リンクを踏んで」のようなお願いは、X のラベル(PROMOTES_REPLIES / SHARES / CLICKS)の対象になり、付くと返信・共有・クリックの分の点数が0になります。": "Asking for reposts, replies or clicks can get X's labels (PROMOTES_REPLIES / SHARES / CLICKS), which set those parts of the score to 0.",
     "ハッシュタグは「おすすめ」の点数には加算されません。付けすぎるとスパムのように見えやすくなります。": "Hashtags add nothing to the For You score. Too many can look like spam.",
-    "クリックでポスト アナリティクスを表示": "Click to view post analytics", "クリックで画像の説明(ALT)を開閉": "Click to open or close the image description (ALT)",
+    "クリックで画像の説明(ALT)を開閉": "Click to open or close the image description (ALT)",
     // ---- 設定画面 ----
     "インプレッション数をタイムラインのポストに表示": "Show impression counts on timeline posts",
     "2026年12月15日の変更点(公開コード 2026-12-08 版 → 2026-12-15 版)": "Dec 15, 2026 changes (public code 2026-12-08 → 2026-12-15)",
