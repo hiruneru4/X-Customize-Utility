@@ -358,7 +358,16 @@ a[data-xdt-full="1"] > .xdt-tcou { word-break: break-all; }
 .xdt-toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---- 2026-12 第2弾: ALT / おすすめ残り時間 / 投稿画面の情報 / 投稿者の返信だけ ---- */
-.xdt-alt { margin: 6px 0 2px; padding: 6px 10px; border-radius: 8px; background: rgba(29,155,240,.08); color: inherit; font: 13px/18px -apple-system, "Segoe UI", system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+.xdt-alt { margin: 6px 0 2px; color: inherit; font: 13px/18px -apple-system, "Segoe UI", system-ui, sans-serif; cursor: auto; }
+.xdt-alt > summary { display: inline-block; padding: 1px 9px; border-radius: 9999px; background: rgba(29,155,240,.12); color: rgb(29,155,240); font-size: 12px; font-weight: 700; list-style: none; cursor: pointer; user-select: none; }
+.xdt-alt > summary::-webkit-details-marker { display: none; }
+.xdt-alt > summary::after { content: " ▸"; }
+.xdt-alt[open] > summary::after { content: " ▾"; }
+.xdt-alt > summary:hover { background: rgba(29,155,240,.22); }
+.xdt-altt { margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: rgba(29,155,240,.08); white-space: pre-wrap; overflow-wrap: anywhere; }
+.xdt-vw { display: inline-flex; align-items: center; min-height: 20px; line-height: 16px; white-space: nowrap; }
+.xdt-vw svg { width: 18.75px; height: 18.75px; flex: none; fill: currentColor; }
+.xdt-vn { margin-left: 4px; font-variant-numeric: tabular-nums; }
 .xdt-fyt { margin-left: 4px; opacity: .85; white-space: nowrap; }
 .xdt-cinfo { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 4px; font: 12px/18px -apple-system, "Segoe UI", system-ui, sans-serif; }
 .xdt-ci { padding: 0 8px; border-radius: 9999px; cursor: help; white-space: nowrap; }

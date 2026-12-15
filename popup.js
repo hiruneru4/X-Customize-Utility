@@ -24,7 +24,7 @@ const DEFAULTS = {
   lang: 'auto', linkExpand: true, copyText: true, cleanShareUrl: true, hideNewPosts: false, postConfirm: false, newTabProfile: false,
   showHiddenReplies: false, composeAs: true, ctxSearch: true,
   // 2026-12 第2弾(画像・投稿画面・スレッド)
-  ctxMute: true, showAlt: true, fyLeft: true, composeCount: true, composeGap: true, composeBait: true, authorOnly: true,
+  ctxMute: true, showAlt: true, fyLeft: true, composeCount: true, composeGap: true, composeBait: true, authorOnly: true, showViews: true,
 };
 
 const $ = (s) => document.querySelector(s);
@@ -143,7 +143,7 @@ const idDate = (id) => new Date(Number((BigInt(id) >> 22n) + 1288834974657n)).to
 function uthInfo(name) {
   const n = String(name).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const has = (k) => n.indexOf(k) !== -1;
-  if (has('SOFTNSFW')) return ['性的にきわどい(ソフトNSFW)', '性的にきわどい内容の可能性があると自動判定されたポストに付くラベル。2026年12月8日から、成人向けをあまり見ない人の「おすすめ」で、フォローしていない人には出なくなりました(フォロワーには今までどおり表示)。レポートの英語の説明(新しいアカウントが対象)は、この変更の前のものです。'];
+  if (has('SOFTNSFW')) return ['性的にきわどい(ソフトNSFW)', '性的にきわどい内容の可能性があると自動判定されたポストに付くラベル。成人向けをあまり見ない人の「おすすめ」(フォロー外)から外す処理が12月8日の版で有効になりましたが、12月9日の版で既定が無効に戻りました。新しいアカウント向けの同じ処理も、既定は無効です。'];
   if (has('PROMOTESREPLIES')) return ['返信稼ぎの疑い', '返信を不自然に増やす狙いがあると自動判定されたポストに付くラベル(2026年12月追加)。ホームの順位付けで「返信されそうな度合い」が数えられなくなります。'];
   if (has('PROMOTESSHARES')) return ['共有稼ぎの疑い', '共有を不自然に増やす狙いがあると自動判定されたポストに付くラベル(2026年12月追加)。ホームの順位付けで「共有されそうな度合い」が数えられなくなります。'];
   if (has('PROMOTESCLICKS')) return ['クリック稼ぎの疑い', 'クリックを不自然に増やす狙いがあると自動判定されたポストに付くラベル(2026年12月追加)。ホームの順位付けで「ポストを開かれそうな度合い」と開いたあとの閲覧時間が数えられなくなります。'];

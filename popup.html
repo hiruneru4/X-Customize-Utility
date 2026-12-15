@@ -23,12 +23,12 @@
     <div class="row"><span>日時の表示</span><div class="seg" data-sel="timeFmt"><button data-v="off">変更なし</button><button data-v="both">括弧で追記</button><button data-v="exact">詳細のみ</button></div></div>
     <div class="sub">見た目・メディア</div>
     <label><input type="checkbox" data-k="numDetail"> 数値を詳細表示</label>
+    <label><input type="checkbox" data-k="showViews"> インプレッション数をタイムラインのポストに表示</label>
     <label><input type="checkbox" data-k="starLike"> いいね/通知のハートを星(⭐)にする</label>
     <label><input type="checkbox" data-k="avatarSquare"> アイコンを四角にする</label>
     <label><input type="checkbox" data-k="hqMedia"> 画像を常に高画質で読み込む</label>
     <label><input type="checkbox" data-k="mediaGrid"> 複数メディアを横スクロールなしで一括表示</label>
     <label><input type="checkbox" data-k="imageZoom"> 画像の詳細表示でズーム(ホイールで拡大)</label>
-    <label><input type="checkbox" data-k="showAlt"> 画像のALT(代替テキスト)をポストの下に表示</label>
     <div class="sub">テーマ変更</div>
     <label><input type="checkbox" data-k="twitterMode"> Twitter風にする</label>
     <div class="sub">ぼかし(プライバシー)</div>
@@ -82,6 +82,7 @@
     <label><input type="checkbox" data-k="notInterested"> 🚫 「興味なし」ボタン</label>
     <label><input type="checkbox" data-k="showLocation"> ポスト詳細にアカウントの場所を表示</label>
     <label><input type="checkbox" data-k="showEdited"> 編集済みのポストに編集回数を表示</label>
+    <label><input type="checkbox" data-k="showAlt"> 画像のALT(代替テキスト)をポストの下に表示</label>
     <label><input type="checkbox" data-k="hideText"> ポストの文字を非表示</label>
     <label><input type="checkbox" data-k="mediaOnly"> 文字のみのポストを非表示(画像・動画のみ表示)</label>
     <label><input type="checkbox" data-k="showHiddenReplies"> 隠された返信(攻撃的な内容・スパムの可能性)を自動で表示</label>
@@ -231,9 +232,10 @@
     <button id="shadowReset" class="btn" type="button">シャドウバンの記録をすべて消す</button>
     <p class="uthnote">プロフィールやポストで「シャドウバン 疑い」を検知したアカウントを、スクリーンネーム付きで記録します。各記録に検知日時と、7日・14日・1か月での解除までの残り時間を表示します(過ぎた期間は非表示)。1か月以上検知が続く場合は「1か月以上シャドウバンされています」、検知されなくなった場合は「解除済み」と表示します。手動での追加・削除もできます。</p>
     <details class="inner"><summary>センシティブ判定の解説</summary><div class="grp help">
-    <p><b>センシティブ率(「直近」の範囲)</b><br>最新5件(件数。リポストも含み、リポストは元ポストの状態)で数えます。公開コード(safety-label-user-agg)では、ポストに新しく NSFW_HIGH_PRECISION が付いたとき、最新5ポストのうち60日以内の同ラベルが3件以上でアカウントにラベル(7日)。2026-12-08 版の公開コードでもこのルールは変わっていません。</p>
+    <p><b>センシティブ率(「直近」の範囲)</b><br>最新5件(件数。リポストも含み、リポストは元ポストの状態)で数えます。公開コード(safety-label-user-agg)では、ポストに新しく NSFW_HIGH_PRECISION が付いたとき、最新5ポストのうち60日以内の同ラベルが3件以上でアカウントにラベル(7日)。2026-12-15 版の公開コードでもこのルールは変わっていません。</p>
     <p><b>2026年12月の変更点(公開コード 2026-11-21 版 → 2026-12-02 版)</b><br>・ポストに「ネガティブ感情(NegativeSentiment)」ラベルが付くようになりました(Grokの安全確認で判定)。<br>・フォロー外へのおすすめで、いいね50以上かつリポスト÷いいねが7%超のポスト(または、リンクを開く予測が高いポスト)のスコアを×0.3にする「ネガティブ減点」が追加されました(Xが有効にしている場合のみ)。<br>・同じポスト・同じメディアの重複をおすすめから外す処理、30秒超の動画の「最後まで見られる予測」をスコアに加える項目が追加されました(どちらも既定は無効)。<br>・ミュートしたアカウントは、フォロー中でも通知に出なくなりました。<br>・自分を@メンションしたポストへの返信は、自動の取り締まり(スパム判定など)の対象外になりました。</p>
     <p><b>2026年12月8日の変更点(公開コード 2026-12-02 版 → 2026-12-08 版)</b><br>・「性的にきわどい(SOFT_NSFW)」ラベルが付いたポストは、成人向けをあまり見ない人の「おすすめ」で、フォローしていない人には出なくなりました(フォロワーには表示。既定で有効)。これまでは新しいアカウントだけが対象でした。このラベルは画面からは分からないため、Under the Hood のレポートで確認してください。<br>・Under the Hood に新しいラベル「性的にきわどい(SOFT_NSFW)」「返信稼ぎ・共有稼ぎ・クリック稼ぎの疑い(PROMOTES_REPLIES / SHARES / CLICKS)」が追加されました。稼ぎの疑いが付くと、その反応の予測が順位付けで数えられなくなります。<br>・おすすめのスコアの重みが変わりました(いいね 0.5→0.708、「興味なし」 -47.52→-55.72 など)。何にでも反応する人の反応を割り引く補正も有効になりました。<br>・ネガティブ減点は、公開コードの既定値ではまだ無効です。</p>
+    <p><b>2026年12月15日の変更点(公開コード 2026-12-08 版 → 2026-12-15 版)</b><br>・「性的にきわどい(SOFT_NSFW)」のポストを「おすすめ」から外す処理は、12月9日の版で既定が無効に戻りました。<br>・同じ画像・動画・引用元を使ったポストが「おすすめ」の候補に複数あるとき、点数がいちばん高い1件だけが残るようになりました(12月10日の版から既定で有効)。<br>・おすすめのスコアの重みが変わりました(引用 5→7、「興味なし」 -55.72→-61.8、動画の投稿につながる予測 post_video 0→25)。post_video は公開コードに説明がなく、項目名からの推定です。<br>・別の映像を重ねて中身を隠した動画を調べる処理が追加されました(いいね64以上の動画ポストのうち、まず1%が対象)。<br>・「おすすめ」の各ポストの下に、順位の決め手になった反応を表示する機能(Under the Hood)の準備が入りました(既定は無効)。<br>・ネガティブ減点は、引き続き既定で無効です。</p>
     <p class="uthnote">公開コード(xai-org/x-algorithm)を第三者が読み解いた内容に基づく説明で、本番と同じとは限りません。時刻は拡張機能が検知した時刻で、Xがラベルを付けた正確な時刻ではありません。</p>
     </div></details>
   </div></details>

@@ -41,6 +41,7 @@ x.com（旧 Twitter）向けの Chrome / Firefox 拡張機能（Manifest V3）�
 ## x.com DOM の主なフック（壊れやすい）
 
 - 投稿: `article[data-testid="tweet"]`、本文 `[data-testid="tweetText"]`、アクション群 `[role="group"]`（返信ボタン `[data-testid="reply"]` の最も近い `[role="group"]`）。
+- インプレッション数: X は 2026-12 にタイムラインの表示（`a[href$="/analytics"]` の数字）をやめ、ポスト詳細だけに出すようになった。`processViewCount`（c2）が `.xdt-view` として「いいね」の右に補う（データは `rec.counts.view`。X 側の数字があれば出さない）。
 - ユーザー名: `[data-testid="User-Name"]` / `[data-testid="UserName"]`、一覧の行 `[data-testid="UserCell"]`、ホバーカード `[data-testid="HoverCard"]`。
 - フォロー系ボタン testid: `{id}-follow`（フォロー/フォローバック）、`{id}-unfollow`（フォロー中）、`{id}-unblock`、`userFollowIndicator`（相手があなたをフォロー）。
 - **注意**: `primaryColumn` 配下には一覧(UserCell)・ホバーカード・ポストのボタンも混ざる。ヘッダーのボタンだけを対象にしたいときは `UserCell`・`article`・`HoverCard` を `closest` で除外して絞り込むこと（過去に一覧の他人のボタンを誤って非表示にするバグを出した）。

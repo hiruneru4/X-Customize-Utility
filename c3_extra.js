@@ -233,6 +233,18 @@
   /* ============================ 画像の ALT(代替テキスト)を表示 ============================ */
   // ALT が無い画像の alt は「画像」「Image」などの決まった文字なので、それ以外を ALT として表示する
   const ALT_GENERIC = /^(画像|写真|Image|Photo|埋め込み動画|Embedded video|GIF)$/i;
+  // 最初はたたんでおき、「ALT」を押すと開く。X がポストを描き直しても、開いたものは開いたままにする
+  const altOpen = new Set();
+  function altBox() {
+    const d = document.createElement('details');
+    d.className = 'xdt-alt';
+    d.innerHTML = '<summary></summary><div class="xdt-altt" dir="auto" data-xdt-raw="1"></div>';
+    d.addEventListener('toggle', () => { if (d.open) altOpen.add(d.dataset.k); else altOpen.delete(d.dataset.k); });
+    // 開閉の操作を X に伝えない(伝わるとポストの詳細が開いてしまう)
+    ['click', 'auxclick'].forEach((t) => d.addEventListener(t, (e) => e.stopPropagation()));
+    d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
+    return d;
+  }
   function processAlt() {
     const on = !!S.showAlt;
     document.querySelectorAll('article').forEach((a) => {
@@ -252,10 +264,16 @@
         while (e && !list.every((x) => e.contains(x.ph))) e = e.parentElement;
         while (e && e.parentElement && e.parentElement !== k && !e.parentElement.querySelector('[data-testid="tweetText"],[data-testid="User-Name"]')) e = e.parentElement;
         if (!e || e === k) return;
-        const txt = list.map((x, i) => (x.alt && !ALT_GENERIC.test(x.alt) ? (list.length > 1 ? `ALT ${i + 1}: ` : 'ALT: ') + x.alt : '')).filter(Boolean).join('\n');
+        const lines = list.map((x, i) => (x.alt && !ALT_GENERIC.test(x.alt) ? (list.length > 1 ? `${i + 1}: ` : '') + x.alt : '')).filter(Boolean);
+        const txt = lines.join('\n'), head = list.length > 1 ? `ALT (${lines.length})` : 'ALT', tip = t('クリックで画像の説明(ALT)を開閉');
+        const inf = XDT.articleInfo && XDT.articleInfo(a), key = (inf ? inf.id : '') + (k === a ? '' : ':q');
         let box = e.nextElementSibling && e.nextElementSibling.classList.contains('xdt-alt') ? e.nextElementSibling : null;
-        if (!box) { box = document.createElement('div'); box.className = 'xdt-alt'; box.dir = 'auto'; e.after(box); }
-        if (box.textContent !== txt) box.textContent = txt;
+        if (!box) { box = altBox(); e.after(box); }
+        if (box.dataset.k !== key) { box.dataset.k = key; box.open = altOpen.has(key); }
+        const sm = box.firstElementChild, body = box.lastElementChild;
+        if (sm.textContent !== head) sm.textContent = head;
+        if (sm.title !== tip) sm.title = tip;
+        if (body.textContent !== txt) body.textContent = txt;
         keep.add(box);
       });
       a.querySelectorAll('.xdt-alt').forEach((b) => { if (!keep.has(b)) b.remove(); });

@@ -391,6 +391,62 @@
     }
   }
 
+  /* ---- インプレッション数: 2026-12 に X がタイムラインから外した表示を、前と同じ位置(いいねの右)に出す ---- */
+  const VIEW_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h2v9H4zM9 3h2v18H9zM14 15h2v6h-2zM19 8h2v13h-2z"/></svg>';
+  // 「数値を詳細表示」がオフのときは、X と同じように短く書く(1.2万 / 12K)
+  function viewText(n) {
+    if (S.numDetail) return fmt(n);
+    const u = (window.XI18N && window.XI18N.on() ? [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']] : [[1e8, '億'], [1e4, '万']]).find((x) => n >= x[0]);
+    if (!u) return fmt(n);
+    const x = n / u[0];
+    return (x >= 100 ? Math.floor(x) : Math.floor(x * 10) / 10) + u[1];
+  }
+  function processViewCount(a, rec, info) {
+    let v = a.querySelector('.xdt-view');
+    if (!S.showViews) { if (v) v.remove(); return; }
+    const group = getGroup(a);
+    if (!group) return; // 再描画の途中は触らない
+    const n = (rec && rec.counts && rec.counts.view) || parseAria(group.getAttribute('aria-label') || '').view || 0;
+    // ポストの詳細では X が日時の下に出す。X がまだタイムラインに数を出している場合も重ねない
+    const detail = new RegExp('/status/' + info.id + '(/|$)').test(location.pathname);
+    const native = Array.from(group.querySelectorAll('a[href$="/analytics"]')).some((e) => /\d/.test(e.textContent || ''));
+    const like = group.querySelector('[data-testid="like"],[data-testid="unlike"]');
+    let cell = like;
+    while (cell && cell.parentElement && cell.parentElement !== group) cell = cell.parentElement;
+    if (!n || detail || native || !cell) { if (v) v.remove(); return; }
+    if (!v) {
+      v = document.createElement('div');
+      v.innerHTML = `<span class="xdt-vw">${VIEW_SVG}<span class="xdt-vn" data-xdt-raw="1"></span></span>`;
+    }
+    // 並びの幅をそろえるため、いいねのマスと同じクラスを使う
+    const cls = 'xdt-view ' + String(cell.className || '').split(/\s+/).filter((c) => c && c.indexOf('xdt-') !== 0).join(' ');
+    if (v.className !== cls) v.className = cls;
+    if (cell.nextSibling !== v) cell.after(v);
+    const w = v.firstElementChild, num = w.lastElementChild, svg = w.firstElementChild;
+    const txt = viewText(n), title = T(`インプレッション ${fmt(n)}`);
+    if (num.textContent !== txt) num.textContent = txt;
+    if (w.title !== title) w.title = title;
+    // 色・書体・間隔は、隣の返信ボタンといいね数に合わせる
+    const ref = like.querySelector('[data-testid="app-text-transition-container"]') || group.querySelector('[data-testid="app-text-transition-container"]');
+    const rt = ref && textNodes(ref).find((x) => x.data.trim()), cs = getComputedStyle((rt && rt.parentElement) || ref || like);
+    const rsvg = group.querySelector('[data-testid="reply"] svg'), col = getComputedStyle(rsvg || group).color;
+    const st = [col, cs.fontSize, cs.fontFamily, cs.fontWeight].join('|');
+    if (w.dataset.st !== st) { w.dataset.st = st; w.style.color = col; w.style.fontSize = cs.fontSize; w.style.fontFamily = cs.fontFamily; w.style.fontWeight = cs.fontWeight; }
+    if (!w.dataset.gap) {
+      const ls = like.querySelector('svg'), lc = like.querySelector('[data-testid="app-text-transition-container"]');
+      const lr = ls && ls.getBoundingClientRect();
+      if (lr && lr.width) {
+        svg.style.width = svg.style.height = lr.width + 'px';
+        // 余白が要素の内側に付いていても合うように、いいね数の文字そのものの位置で測る
+        const tn = lc && textNodes(lc).find((x) => x.data.trim()), rg = document.createRange();
+        if (tn) rg.selectNodeContents(tn);
+        const g = tn ? rg.getBoundingClientRect().left - lr.right : NaN;
+        num.style.marginLeft = (g >= 0 && g < 20 ? g : 4) + 'px';
+        w.dataset.gap = '1';
+      }
+    }
+  }
+
   /* ---- ポストごとの装飾 ---- */
   const LOCK_ICON = '[data-testid="icon-lock"]';
   function processDecor(a, rec, info) {
@@ -2509,6 +2565,7 @@
             const key = `${XDT.ver}|${XDT.rver}|${rec ? rec.ts : 0}|${u ? u.ts : 0}|${ctx.home}|${S.tweetRecommend ? fyLeftText(info.id) : ''}`;
             if (a.dataset.xdtK !== key || !a.querySelector('.xdt-tbadges')) { renderTweetBadges(a, info, rec, ctx); a.dataset.xdtK = key; }
             processActionExtras(a, rec, info);
+            processViewCount(a, rec, info);
             processRelInline(a, rec, info);
             processLockData(a, rec);
             processDecor(a, rec, info);

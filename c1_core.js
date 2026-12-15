@@ -57,7 +57,7 @@
     lang: 'auto', linkExpand: true, copyText: true, cleanShareUrl: true, hideNewPosts: false, postConfirm: false, newTabProfile: false,
     showHiddenReplies: false, composeAs: true, ctxSearch: true,
     // 2026-12 第2弾(画像・投稿画面・スレッド)
-    ctxMute: true, showAlt: true, fyLeft: true, composeCount: true, composeGap: true, composeBait: true, authorOnly: true,
+    ctxMute: true, showAlt: true, fyLeft: true, composeCount: true, composeGap: true, composeBait: true, authorOnly: true, showViews: true,
   };
   const S = (XDT.S = Object.assign({}, DEFAULTS));
   XDT.DEFAULTS = DEFAULTS;
@@ -837,7 +837,7 @@
   XDT.INTERSTITIAL_JA = INTERSTITIAL_JA;
   XDT.uthEffect = (name) => {
     const n = String(name).toUpperCase().replace(/_/g, '');
-    if (n.indexOf('SOFTNSFW') !== -1) return '成人向けをあまり見ない人へのおすすめ(フォロー外)から除外';
+    if (n.indexOf('SOFTNSFW') !== -1) return 'おすすめ(フォロー外)からの除外は、今は既定で無効';
     if (n.indexOf('PROMOTES') === 0) return '順位付けで該当する反応の予測を数えない';
     if (n.indexOf('NSFW') !== -1) return '非フォロワーのおすすめ・未成年/年齢未設定/ログアウトから非表示';
     if (n === 'SPAM') return 'Xから非表示';
