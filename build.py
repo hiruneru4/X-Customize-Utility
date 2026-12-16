@@ -6,7 +6,7 @@ import json, os, sys, zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'dist'))
-FILES = ['manifest.json', 'background.js', 'injected.js', 'i18n.js', 'tips.js', 'c1_core.js', 'c2_ui.js', 'c3_extra.js',
+FILES = ['manifest.json', 'background.js', 'injected.js', 'newui.js', 'i18n.js', 'tips.js', 'c1_core.js', 'c2_ui.js', 'c3_extra.js',
          'content.css', 'popup.html', 'popup.js', 'popup.css', 'rules.json', 'README.md']
 GECKO_ID = 'x-customize-utility@hiruneru4'
 

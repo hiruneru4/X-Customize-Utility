@@ -49,11 +49,25 @@
     const g = (re) => { const m = s.match(re); return m ? Number(m[1].replace(/,/g, '')) : undefined; };
     out.reply = g(/([\d,]+)\s*(?:件の返信|repl)/i); out.repost = g(/([\d,]+)\s*(?:件のリポスト|reposts?|retweets?)/i);
     out.like = g(/([\d,]+)\s*(?:件のいいね|likes?)/i); out.bookmark = g(/([\d,]+)\s*(?:件のブックマーク|bookmarks?)/i);
-    out.view = g(/([\d,]+)\s*(?:件の表示|views?)/i);
+    out.view = g(/([\d,]+)\s*(?:件の表示|views?|回(?!答))/i); // 新しいUIは「○○回」
     return out;
   }
+  // 新しいUIでは、メニュー・ダイアログなどが #layers ではなく [data-base-ui-portal] の中に出る
+  const LAYERS = ':is(#layers,[data-base-ui-portal])', layerOf = (el) => el.closest('#layers > *,[data-base-ui-portal]');
+  const NAV = 'header[role="banner"] nav,[data-xdt-ui="nav"]';
+  // タブの文字。新しいUIは幅をそろえるために同じ文字を2回持つので、片方だけにする
+  const tabLabel = (t) => { const s = ((t && t.textContent) || '').trim(), h = s.length / 2; return h && s.slice(0, h) === s.slice(h) ? s.slice(0, h).trim() : s; };
+  // 名前(表示名)が入っている要素
+  const nameHolder = (un) => un && un.querySelector(XDT.newUi() ? 'h1,[dir="auto"]' : 'div[dir="ltr"],div[dir="auto"]');
+  // 投稿画面の入力欄(新しいUIは textarea)
+  const EDITOR = '[data-testid^="tweetTextarea_"] [contenteditable="true"],textarea[data-testid^="tweetTextarea_"]';
+  const edText = (ed) => (!ed ? '' : ed.tagName === 'TEXTAREA' ? ed.value : ed.textContent || '');
   const getGroup = (a) => { const rb = a.querySelector('[data-testid="reply"]'); return rb && rb.closest('[role="group"]'); };
+  // 日時のリンク(新しいUIには <time> が無いので、newui.js の目印で探す)
+  const timeLink = (a) => { const n = Array.from(a.querySelectorAll('a[data-xdt-ui="time"]')).find((l) => l.closest('article') === (a.closest('article') || a)); if (n) return n; const t = a.querySelector('a[href*="/status/"] time'); return t && t.closest('a'); };
+  const VIEW_SEL = 'a[href$="/analytics"],[data-xdt-ui="view"]';
   function articleInfo(a) {
+    if (a.dataset.xdtPost) { const p = a.dataset.xdtPost.split('/'); return { author: p[0], id: p[1] }; } // 新しいUI
     const t = a.querySelector('a[href*="/status/"] time');
     let link = t && t.closest('a');
     if (!link) link = Array.from(a.querySelectorAll('a[href*="/status/"]')).find((x) => /\/status\/\d+/.test(x.getAttribute('href')));
@@ -186,7 +200,7 @@
       let sp = row.querySelector('.xdt-relb');
       const isHover = row.matches('[data-testid="HoverCard"]');
       if (!isHover) {
-        const layer = row.closest('#layers > *');
+        const layer = layerOf(row);
         if (row.closest('[role="menu"],[data-testid="Dropdown"],[data-testid="HoverCard"]') || (layer && /ログアウト|Log out|既存のアカウントを追加|Add an existing account/i.test(layer.textContent || ''))) { if (sp) sp.remove(); return; }
       }
       const tn = textNodes(row).find((n) => /^@[A-Za-z0-9_]{1,15}$/.test(n.data.trim()) && !(n.parentElement && n.parentElement.closest('.xdt-relb')));
@@ -299,8 +313,8 @@
     if (span.textContent !== T(rl[1])) span.textContent = T(rl[1]);
     window.XTIP.set(span, T(rl[2] || ''));
     let after = null, host = null;
-    if (detail) { after = un.querySelector('[data-testid="icon-verified"]'); host = un.querySelector('div[dir="ltr"],div[dir="auto"]') || un; }
-    else { const t = un.querySelector('time'); after = t && t.closest('a'); }
+    if (detail) { after = un.querySelector('[data-testid="icon-verified"]'); host = nameHolder(un) || un; if (!after && XDT.newUi() && host !== un) after = host.closest('a'); }
+    else { const t = un.querySelector('time'); after = t ? t.closest('a') : XDT.newUi() ? timeLink(a) : null; } // 新しいUIの日時は名前の枠の外にある
     if (after) { if (after.nextSibling !== span) after.after(span); }
     else if (host && span.parentElement !== host) host.appendChild(span);
   }
@@ -377,7 +391,14 @@
     }
     const txt = fmt(cnt);
     if (bn.textContent !== txt) bn.textContent = txt;
-    if (bn.parentElement !== host) host.appendChild(bn);
+    const out = XDT.newUi() && bk.closest('[data-engagement-action]'); // 新しいUIのボタンは幅が固定なので、数はボタンの右隣に置く
+    if (out) { // 置き場所の枠は横並びではないので、横並びにして高さの中央をそろえる
+      bn.style.alignSelf = 'center';
+      const row = out.parentElement;
+      if (row && !row.classList.contains('xdt-bmrow') && getComputedStyle(row).display.indexOf('flex') === -1) row.classList.add('xdt-bmrow');
+      if (out.nextSibling !== bn) out.after(bn);
+    }
+    else if (bn.parentElement !== host) host.appendChild(bn);
     // アイコンから数字までの距離を、公式のいいね数と同じにそろえる
     if (!bn.dataset.gap) {
       const like = group.querySelector('[data-testid="like"],[data-testid="unlike"]');
@@ -415,7 +436,7 @@
     const n = (rec && rec.counts && rec.counts.view) || parseAria(group.getAttribute('aria-label') || '').view || 0;
     // ポストの詳細では X が日時の下に出す。X がまだタイムラインに数を出している場合も重ねない
     const detail = new RegExp('/status/' + info.id + '(/|$)').test(location.pathname);
-    const native = Array.from(group.querySelectorAll('a[href$="/analytics"]')).some((e) => /\d/.test(e.textContent || ''));
+    const native = Array.from(group.querySelectorAll(VIEW_SEL)).some((e) => /\d/.test(e.textContent || ''));
     const like = group.querySelector('[data-testid="like"],[data-testid="unlike"]');
     let cell = like;
     while (cell && cell.parentElement && cell.parentElement !== group) cell = cell.parentElement;
@@ -473,7 +494,11 @@
     // 鍵垢(非公開アカウント)のポストをぼかす(カーソルで解除)。鍵マーク or protected で判定
     const au = rec && usersById.get(rec.authorId);
     const locked = (au && au.protected === true) || !!a.querySelector('[data-testid="UserName"] ' + LOCK_ICON + ', [data-testid="User-Name"] ' + LOCK_ICON);
-    a.classList.toggle('xdt-pblur', !!(S.blurLocked && locked));
+    const lkBlur = !!(S.blurLocked && locked);
+    a.classList.toggle('xdt-pblur', lkBlur);
+    // 「ぼかし解除」が、鍵垢のぼかし(ポスト直下の要素)まで外さないようにする
+    const ours = (el) => lkBlur && el.parentElement === a;
+    if (lkBlur) Array.from(a.children).forEach((el) => { if (el.dataset.xdtUnb) { el.style.removeProperty('filter'); el.style.removeProperty('backdrop-filter'); delete el.dataset.xdtUnb; } });
     // ぼかし解除(ぼかしだけを外す)
     const ov = Array.from(a.querySelectorAll('[role="button"],button')).filter((b) => /^(表示|表示する|もっと見る|View|Show|Show more)$/i.test((b.textContent || '').trim()));
     if (S.unblur) {
@@ -485,11 +510,11 @@
       // 取りこぼし対策: 候補の中にぼかしが残っていれば、描画が変わっていなくても全要素を走査し直す
       // (Xが画像のあとから警告の覆いを足したり、再描画でこちらの解除が消えたりするため)
       let stillBlur = false;
-      for (const el of cands) { if (el.style.filter === 'none') continue; const cs = getComputedStyle(el); if (((cs.filter || '') + (cs.backdropFilter || '')).indexOf('blur') !== -1) { stillBlur = true; break; } }
+      for (const el of cands) { if (el.style.filter === 'none' || ours(el)) continue; const cs = getComputedStyle(el); if (((cs.filter || '') + (cs.backdropFilter || '')).indexOf('blur') !== -1) { stillBlur = true; break; } }
       const msig = a.querySelectorAll('img,video').length + '|' + (a.querySelector('[data-testid="previewInterstitial"]') || ov.length ? 1 : 0);
       if (a.dataset.xdtUbs !== msig || stillBlur) { a.dataset.xdtUbs = msig; a.querySelectorAll('div,img,video,span').forEach((el) => cands.add(el)); }
       cands.forEach((el) => {
-        if (el.style.filter === 'none') return;
+        if (el.style.filter === 'none' || ours(el)) return;
         const cs = getComputedStyle(el);
         if (((cs.filter || '') + (cs.backdropFilter || '')).indexOf('blur') !== -1) {
           el.style.setProperty('filter', 'none', 'important');
@@ -522,7 +547,7 @@
     let em = a.querySelector('.xdt-edit');
     const edited = S.showEdited && rec && rec.edit && rec.edit.ids && rec.edit.ids.length > 1;
     if (edited) {
-      const tl = a.querySelector('a[href*="/status/"] time'), host = tl && tl.closest('a');
+      const host = timeLink(a);
       if (host) {
         if (!em) { em = document.createElement('span'); em.className = 'xdt-edit'; }
         const n = rec.edit.ids.length - 1, lt = new Date(XDT.snowTime(rec.edit.ids[rec.edit.ids.length - 1]));
@@ -538,7 +563,7 @@
     if (S.showLocation && detail) {
       const u = users.get(info.author.toLowerCase());
       if (u && u.basedIn) {
-        const host = a.querySelector('a[href$="/analytics"]');
+        const host = a.querySelector(VIEW_SEL);
         const h = ` · ${u.basedIn}`;
         if (host) {
           if (!loc) { loc = document.createElement('span'); loc.className = 'xdt-loc'; }
@@ -559,34 +584,41 @@
     if (m) blurMe = m; // 一時的にボタンが取れなくても、直前のアカウントを使い続ける
     const self = usersById.get(XDT.myId()); // ボタンが無い画面幅などでは、ログイン中のユーザーのデータから知る
     if (!blurMe && self && self.name) blurMe = self.name;
-    const rows = Array.from(document.querySelectorAll('#layers [data-testid="UserCell"],#layers [role="menuitem"]'));
+    const rows = Array.from(document.querySelectorAll('#layers [data-testid="UserCell"],#layers [role="menuitem"],[data-base-ui-portal] :is([role="menuitem"],[role="menuitemradio"])')).filter((r) => !r.classList.contains('xdt-mi'));
+    // 新しいUI: 使用中のアカウントにはチェックが付く。「アカウントを管理」の画面も対象にする
+    const cur = rows.find((r) => r.getAttribute('role') === 'menuitemradio' && r.getAttribute('aria-checked') === 'true' && lastHandle(r.textContent));
+    if (cur) blurMe = lastHandle(cur.textContent);
+    const manage = XDT.newUi() && /^\/account\/switch/.test(location.pathname);
+    if (manage) document.querySelectorAll('main [dir="ltr"],[role="dialog"] [dir="ltr"]').forEach((s) => { if (/^@[A-Za-z0-9_]{1,15}$/.test((s.textContent || '').trim())) { const r = s.closest('li,button,a,label,[role="radio"],[role="button"]'); if (r && rows.indexOf(r) === -1) rows.push(r); } });
     if (!blurMe) {
       for (const r of rows) { const lo = (r.textContent || '').match(/@([A-Za-z0-9_]{1,15})\s*(?:からログアウト|をログアウト)|Log out\s*@([A-Za-z0-9_]{1,15})/i); if (lo) { blurMe = lo[1] || lo[2]; break; } }
     }
     const me = blurMe && blurMe.toLowerCase();
     // アカウント切り替えメニュー(「ログアウト」「既存のアカウントを追加」がある層)だけを対象にする。
     // フォローリクエスト一覧・返信先の「〜さんに返信」など、他の層には一切ぼかしをかけない。
-    const LOGOUT = /ログアウト|Log out|既存のアカウントを追加|Add an existing account/i;
+    const LOGOUT = /ログアウト|Log out|既存のアカウントを追加|Add an existing account|アカウントを管理|Manage accounts/i;
     let n = 0, ex = 0;
     rows.forEach((r) => {
-      const L = r.closest('#layers > *') || r;
-      const inSwitcher = LOGOUT.test(L.textContent || '');
+      const L = layerOf(r) || r;
+      const inSwitcher = LOGOUT.test(L.textContent || '') || (manage && !r.matches('[role="menuitem"]'));
       const h = lastHandle(r.textContent);
       // 切替メニュー内で、いま使っている自分のアカウント以外（＝使っていないログインアカウント）だけぼかす
       const on = !!(S.blurInactive && inSwitcher && me && h && h.toLowerCase() !== me);
       if (!inSwitcher) ex++;
       if (on) n++;
       if (r.classList.contains('xdt-blur') !== on) r.classList.toggle('xdt-blur', on);
+      if (on && r.dataset.xdtUnb) { r.style.removeProperty('filter'); r.style.removeProperty('backdrop-filter'); delete r.dataset.xdtUnb; }
     });
     stats.blurInfo = `行 ${rows.length} / ぼかし ${n} / 切替外 ${ex} / 自分 ${blurMe || '不明'}`;
   }
   // Xがメニューの行を書き換えてクラスが外れたときも、待たずにその場で付け直す
-  let sqLast = 0;
+  let sqLast = 0, sqTimer = 0;
   function processSquareAvatars() {
     if (!S.avatarSquare) return;
     const nowT = Date.now();
-    if (nowT - sqLast < 500) return;
+    if (nowT - sqLast < 120) { if (!sqTimer) sqTimer = setTimeout(() => { sqTimer = 0; XDT.schedule(); }, 130); return; }
     sqLast = nowT;
+    const nu = XDT.newUi();
     // 円形に見える要素か: 大きな角丸(半径が幅の35%以上)またはクリップ/マスクで切り抜かれている
     const isRound = (e, w) => {
       const cs = getComputedStyle(e), br = cs.borderTopLeftRadius || '', v = parseFloat(br);
@@ -616,7 +648,8 @@
       el.dataset.xdtSqn = doIt ? chain.length : 0;
       if (doIt) chain.forEach((x) => x.classList.add('xdt-sq'));
     };
-    document.querySelectorAll('img,image').forEach((el) => mark(el, /profile_images/.test(el.getAttribute('src') || el.getAttribute('href') || el.getAttribute('xlink:href') || '')));
+    // 新しいUIのアイコンは .x-avatar で、CSS だけで四角にする(content.css)。ここでは、それ以外のプロフィール画像だけを見る
+    document.querySelectorAll(nu ? 'img[src*="profile_images"]' : 'img,image').forEach((el) => (nu && el.closest('.x-avatar')) || mark(el, /profile_images/.test(el.getAttribute('src') || el.getAttribute('href') || el.getAttribute('xlink:href') || '')));
     document.querySelectorAll('[style*="profile_images"]').forEach((el) => mark(el, true));
     // DM: 背景画像で描かれたアイコンも対象
     document.querySelectorAll('[data-testid="conversation"] div,[data-testid="DMDrawer"] div,[data-testid="DmActivityContainer"] div').forEach((el) => {
@@ -659,8 +692,7 @@
     if (!S.lockMark || !rec) return;
     const u = usersById.get(rec.authorId);
     if (!u || u.protected !== true) return;
-    const un = a.querySelector('[data-testid="User-Name"]'), h = un && un.querySelector('div[dir="ltr"],div[dir="auto"]');
-    markNameLeafs(h);
+    markNameLeafs(nameHolder(a.querySelector('[data-testid="User-Name"]')));
   }
 
   /* ============================ 追加機能 ============================ */
@@ -700,7 +732,8 @@
   function processWide() {
     const pc = document.querySelector('[data-testid="primaryColumn"]');
     const header = document.querySelector('header[role="banner"]');
-    if (!S.wideColumn || !pc) { if (wideTouched.size || (pc && pc.style.width)) clearWide(); return; }
+    if (!S.wideColumn || !pc || XDT.newUi()) { // 新しいUIの列の幅は未対応
+      if (wideTouched.size || (pc && pc.style.width)) clearWide(); return; }
     const w = S.widePx || 1000;
     if (pc.style.width !== w + 'px') { pc.style.setProperty('width', w + 'px', 'important'); pc.style.setProperty('max-width', w + 'px', 'important'); pc.style.setProperty('min-width', w + 'px', 'important'); }
     // 左メニュー(header)と中央列を含む「中央寄せの行」までさかのぼって max-width を広げる。
@@ -810,10 +843,10 @@
   // ぼかし解除(プロフィールのメディア一覧などのタイル)
   function unblurLayers() {
     if (!S.unblur) return;
-    document.querySelectorAll('#layers img[src*="pbs.twimg.com"],#layers video').forEach((m) => {
+    document.querySelectorAll(`${LAYERS} img[src*="pbs.twimg.com"],${LAYERS} video,[data-immersive-viewer] img[src*="pbs.twimg.com"],[data-immersive-viewer] video`).forEach((m) => {
       let e = m;
       for (let i = 0; i < 8 && e && e.id !== 'layers'; i++, e = e.parentElement) {
-        if (e.style.filter === 'none') continue;
+        if (e.style.filter === 'none' || e.classList.contains('xdt-blur')) continue; // アカウント切り替えのぼかしは外さない
         const cs = getComputedStyle(e);
         if (((cs.filter || '') + (cs.backdropFilter || '')).indexOf('blur') !== -1) { e.style.setProperty('filter', 'none', 'important'); e.style.setProperty('backdrop-filter', 'none', 'important'); e.dataset.xdtUnb = '1'; }
       }
@@ -876,12 +909,12 @@
     // 画像の上/右下に出る「画像を編集」(Grok)ボタン。画像(tweetPhoto)や画像ビューアの中/近くにあるものを対象にする
     if (S.hideImgEdit) {
       document.querySelectorAll('[data-testid="tweetPhoto"] a[href*="grok"], [data-testid="tweetPhoto"] a[href*="/i/grok"]').forEach((el) => el.classList.add('xdt-gone'));
-      document.querySelectorAll('[data-testid="primaryColumn"] button, [data-testid="primaryColumn"] [role="button"], [data-testid="primaryColumn"] a, #layers button, #layers [role="button"], #layers a').forEach((el) => {
+      document.querySelectorAll('[data-testid="primaryColumn"] button, [data-testid="primaryColumn"] [role="button"], [data-testid="primaryColumn"] a, ' + ['button', '[role="button"]', 'a'].map((s) => `${LAYERS} ${s},[data-immersive-viewer] ${s}`).join(',')).forEach((el) => {
         if (el.classList.contains('xdt-gone')) return;
         const lab = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('data-testid') || '') + ' ' + (el.getAttribute('href') || '') + ' ' + (el.textContent || '').slice(0, 24)).toLowerCase();
         const isEdit = /画像を編集|画像編集|写真を編集|メディアを編集|edit (image|photo|media|with grok)|grok.*edit|edit.*grok|image[_-]?edit|edit[_-]?image|composerGrok|grokImageEdit/.test(lab) || (/grok/.test(lab) && /edit|編集/.test(lab));
         // 画像の近く(tweetPhoto / 画像ビューア / メディアを含む記事)にあるGrok/編集ボタンだけを隠す
-        if (isEdit && (el.closest('[data-testid="tweetPhoto"],[data-testid="swipe-to-dismiss"],[aria-modal="true"]') || el.closest('article') && el.closest('article').querySelector('[data-testid="tweetPhoto"],img[src*="pbs.twimg.com/media"]'))) el.classList.add('xdt-gone');
+        if (isEdit && (el.closest('[data-testid="tweetPhoto"],[data-testid="swipe-to-dismiss"],[aria-modal="true"],[data-immersive-viewer]') || el.closest('article') && el.closest('article').querySelector('[data-testid="tweetPhoto"],img[src*="pbs.twimg.com/media"]'))) el.classList.add('xdt-gone');
         else if (/grok/.test(lab) && el.closest('[data-testid="tweetPhoto"]')) el.classList.add('xdt-gone');
       });
     }
@@ -980,7 +1013,13 @@
   }
   function processGrokButtons() {
     if (!S.hideGrokBtn) return;
-    const nav = document.querySelector('header[role="banner"] nav');
+    const nav = document.querySelector(NAV);
+    // 新しいUI: ポストの「このポストを説明する」などは絵で見分ける。右下の Grok は枠ごと隠す
+    document.querySelectorAll('svg[data-icon="icon-logo-grok"]').forEach((s) => {
+      const b = s.closest('a,button,[role="button"]');
+      if (b && !(nav && nav.contains(b)) && !b.closest('[role="menu"]')) gone(b);
+    });
+    document.querySelectorAll('[data-slot="xds-dock-launcher"][aria-label*="Grok"]').forEach((b) => gone(b.closest('[data-slot="xds-dock-window"]') || b));
     document.querySelectorAll('a[aria-label],button[aria-label],[role="button"][aria-label],a[href*="grok" i],[data-testid*="grok" i]').forEach((el) => {
       if (el.classList.contains('xdt-gone')) return;
       if (nav && nav.contains(el)) return; // 左ナビの Grok は対象外
@@ -1018,12 +1057,14 @@
         if (src) XDT.enrichFav({ name: handle, avatar: src });
       }
       // 表示名(1行目)の末尾に★または💗(ピンクのハート)を付ける
-      const dn = un.querySelector('div[dir="ltr"],div[dir="auto"]') || un.firstElementChild || un;
+      let dn = nameHolder(un) || un.firstElementChild || un;
+      if (XDT.newUi() && dn.tagName !== 'H1' && dn.closest('a')) dn = dn.closest('a').parentElement; // 名前の要素は長いと切れるので、その外側に足す
       const heart = XDT.favMark && XDT.favMark(handle) === 'heart';
       const star = document.createElement('span');
       star.className = 'xdt-fav'; star.textContent = heart ? ' ❤️' : ' ★'; star.title = 'お気に入り'; star.style.whiteSpace = 'nowrap';
       if (!heart) star.style.color = '#f5b301';
-      dn.appendChild(star);
+      const nl = XDT.newUi() && dn.tagName !== 'H1' && dn.querySelector(':scope > a');
+      if (nl) nl.after(star); else dn.appendChild(star);
     });
   }
 
@@ -1132,16 +1173,22 @@
       let btn = tb.querySelector('.xdt-sn');
       // 定型文・下書き・返信相手の名前 のどれかが有効なら「書き込みボタン」を出す
       if (!(S.snipEnable || S.draftEnable || S.replyNameEnable)) { if (btn) btn.remove(); return; }
-      if (btn) return;
+      if (btn && btn.isConnected) return;
+      const list = tb.querySelector('[data-truncated-list]'); // 新しいUI: アイコンの並びと「返信できるアカウント」の間
       const host = tb.querySelector('[data-testid="ScrollSnap-List"]') || tb.firstElementChild || tb;
       btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'xdt-sn'; btn.title = '書き込み(定型文・下書き・返信相手の名前)'; btn.textContent = '📝';
-      host.appendChild(btn);
+      if (list) list.after(btn); else host.appendChild(btn);
     });
   }
   function insertText(ed, text, atStart) {
     if (!ed || !ed.isConnected) return;
     ed.focus();
+    if (ed.tagName === 'TEXTAREA') { // 新しいUI。カーソルの位置に、手で打ったのと同じように入れる
+      if (atStart) ed.setSelectionRange(0, 0);
+      document.execCommand('insertText', false, text);
+      return;
+    }
     const sel = getSelection();
     const r = document.createRange();
     r.selectNodeContents(ed); r.collapse(!!atStart);
@@ -1173,34 +1220,35 @@
   function processTimes() {
     const reclock = S.clockStyle && S.clockStyle !== 'off';
     if (S.timeFmt !== 'both' && S.timeFmt !== 'exact' && !reclock) return;
-    document.querySelectorAll('time[datetime]').forEach((el) => {
+    document.querySelectorAll('time[datetime],a[data-xdt-dt]').forEach((el) => {
+      const iso = el.getAttribute('datetime') || el.getAttribute('data-xdt-dt');
       if (el.closest('.xdt-tbadges,.xdt-pop,.xdt-mview,.xdt-zoom')) return;
       const n = textNodes(el).find((x) => x.data.trim());
       if (!n) return;
       const base = origOf(n);
       const hasClock = /\d{1,2}:\d{2}|\d{1,2}時\d/.test(base);
-      if (hasClock) { if (reclock) { const a = absTime(el.getAttribute('datetime')); if (a) setNode(n, a); } return; } // ポスト詳細など、時刻表示を書式変更
+      if (hasClock) { if (reclock) { const a = absTime(iso); if (a) setNode(n, a); } return; } // ポスト詳細など、時刻表示を書式変更
       if (S.timeFmt !== 'both' && S.timeFmt !== 'exact') return; // 相対表示の追記は timeFmt のときだけ
-      const abs = absTime(el.getAttribute('datetime'));
+      const abs = absTime(iso);
       if (abs) setNode(n, S.timeFmt === 'exact' ? abs : `${base} (${abs})`);
     });
   }
 
   /* ============================ キーワード強調(TL・プロフィール・ポスト・DM) ============================ */
-  let hlLast = 0, hlSig = '';
+  let hlLast = 0, hlSig = '', hlTimer = 0;
   function processHighlight() {
     if (!window.CSS || !CSS.highlights || typeof Highlight === 'undefined') return;
     const words = (Array.isArray(S.hlList) ? S.hlList : []).map((w) => String(w).trim().toLowerCase()).filter(Boolean).slice(0, 50);
     if (!S.hlOn || !words.length || !(S.hlMark || S.hlLine)) { CSS.highlights.delete('xdt-hlm'); CSS.highlights.delete('xdt-hll'); hlSig = ''; return; }
     const sig = words.join('|') + S.hlColor + S.hlLineColor + S.hlMark + S.hlLine, now = Date.now();
-    if (sig === hlSig && now - hlLast < 600) return;
+    if (sig === hlSig && now - hlLast < 150) { if (!hlTimer) hlTimer = setTimeout(() => { hlTimer = 0; XDT.schedule(); }, 160); return; }
     hlLast = now; hlSig = sig;
     let st = document.getElementById('xdt-hl-style');
     if (!st) { st = document.createElement('style'); st.id = 'xdt-hl-style'; document.head.appendChild(st); }
     const css = `::highlight(xdt-hlm){background-color:${S.hlColor}66;}::highlight(xdt-hll){text-decoration:underline;text-decoration-color:${S.hlLineColor};text-decoration-thickness:2px;}`;
     if (st.textContent !== css) st.textContent = css;
     const ranges = [];
-    document.querySelectorAll('main,[data-testid="DMDrawer"],#layers').forEach((root) => {
+    document.querySelectorAll('main,[data-testid="DMDrawer"],#layers,[data-base-ui-portal]').forEach((root) => {
       const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && !n.parentElement.closest('script,style,textarea,input,[contenteditable="true"],.xdt-tbadges,.xdt-ppanel,.xdt-pop') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
       let n;
       while ((n = w.nextNode()) && ranges.length < 4000) {
@@ -1231,6 +1279,15 @@
   const STAR_F = 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z';
   const HEART = '2.48-4.001 5.12'; // ハート図形に共通のパス断片(いいねボタン・通知アイコン)
   function processStar() {
+    if (XDT.newUi()) { // 新しいUIのアイコンは <use> なので、星を重ねて元のハートを CSS で隠す
+      document.querySelectorAll('[data-testid="like"] svg:not(.xdt-starp),[data-testid="unlike"] svg:not(.xdt-starp)').forEach((s) => {
+        const old = s.querySelector('.xdt-starp'), d = s.closest('[data-testid]').getAttribute('data-testid') === 'unlike' ? STAR_F : STAR_O;
+        if (!S.starLike || !s.querySelector('use')) { if (old) old.remove(); return; }
+        if (old) { if (old.firstChild.getAttribute('d') !== d) old.firstChild.setAttribute('d', d); return; }
+        const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g'), p = document.createElementNS(NS, 'path');
+        g.setAttribute('class', 'xdt-starp'); p.setAttribute('d', d); g.appendChild(p); s.appendChild(g);
+      });
+    }
     document.querySelectorAll('svg path').forEach((p) => {
       const cur = p.getAttribute('d') || '';
       if (cur !== STAR_O && cur !== STAR_F && cur.indexOf(HEART) === -1) return;
@@ -1265,7 +1322,7 @@
   function processHides() {
     const active = MENU_RULES.filter((r) => S[r[0]]);
     if (active.length) {
-      document.querySelectorAll('header nav').forEach((nav) => {
+      document.querySelectorAll('header nav,[data-xdt-ui="nav"]').forEach((nav) => {
         nav.querySelectorAll('a[href], [role="link"], button, [role="button"]').forEach((el) => {
           const label = (el.getAttribute('aria-label') || el.textContent || '').trim(), href = el.getAttribute('href') || (el.querySelector('a[href]') && el.querySelector('a[href]').getAttribute('href')) || '';
           for (const [k, re, hre] of active) if (re.test(label) || (href && hre && hre.test(href))) { gone(navRow(el, nav)); break; }
@@ -1278,7 +1335,7 @@
       });
     }
     if (S.hideForYou) {
-      document.querySelectorAll('[data-testid="primaryColumn"] [role="tablist"] [role="tab"]').forEach((t) => { if (/^(おすすめ|For you)$/i.test((t.textContent || '').trim())) gone(t); });
+      document.querySelectorAll('[data-testid="primaryColumn"] [role="tablist"] [role="tab"]').forEach((t) => { if (/^(おすすめ|For you)$/i.test(tabLabel(t))) gone(t); });
     }
     const side = SIDE_RULES.filter((r) => S[r[0]]);
     const col = document.querySelector('[data-testid="sidebarColumn"]');
@@ -1315,12 +1372,16 @@
         if (mod && mod !== col && !mod.querySelector('[role="search"]')) gone(mod);
       });
     }
-    if (S.hideSearchBar && col) col.querySelectorAll('[role="search"]').forEach(gone);
+    if (S.hideSearchBar && col) col.querySelectorAll('[role="search"]').forEach((s) => {
+      // 新しいUIは外側にも余白や背景の枠があるので、ほかのカードを含まないところまでまとめて隠す
+      if (XDT.newUi()) while (s.parentElement && s.parentElement !== col && !s.parentElement.querySelector('section,nav,[data-who-to-follow]')) s = s.parentElement;
+      gone(s);
+    });
     if (S.hideTLWhoFollow && !/^\/(search|i\/|explore|settings|messages)/.test(location.pathname) && !/\/(followers|following|verified_followers|followers_you_follow|retweets|quotes|likes)$/.test(location.pathname)) {
       document.querySelectorAll('[data-testid="primaryColumn"] [data-testid="cellInnerDiv"]').forEach((cell) => {
         if (cell.querySelector('article')) return;
         const h = cell.querySelector('h2,[role="heading"]');
-        if ((h && /^(おすすめ|おすすめユーザー)$|Who to follow|おすすめのアカウント|Suggested/i.test((h.textContent || '').trim())) || cell.querySelector('[data-testid="UserCell"]')) gone(cell);
+        if ((h && /^(おすすめ|おすすめユーザー)$|Who to follow|おすすめのアカウント|Suggested/i.test((h.textContent || '').trim())) || cell.querySelector('[data-testid="UserCell"],a[href*="/i/connect_people"]')) gone(cell);
       });
     }
   }
@@ -1340,9 +1401,15 @@
   function mkMenuItem(unit, emoji, text, act, data) {
     const tn = textNodes(unit).find((n) => n.data.trim());
     const txtEl = (tn && tn.parentElement) || unit;
-    const cs = getComputedStyle(txtEl), h = Math.max(44, Math.round(unit.getBoundingClientRect().height) || 44);
+    const cs = getComputedStyle(txtEl), h = Math.max(XDT.newUi() ? 32 : 44, Math.round(unit.getBoundingClientRect().height) || (XDT.newUi() ? 40 : 44));
     const el = document.createElement('div');
     el.className = 'xdt-mi';
+    const item = XDT.newUi() && (unit.matches('[data-slot^="xds-menu"]') ? unit : unit.querySelector('[data-slot^="xds-menu"]'));
+    if (item) { // 新しいUIは行が低く角丸なので、余白・間隔・角丸を隣の項目に合わせる
+      const ic = getComputedStyle(item);
+      ['paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'columnGap', 'borderRadius'].forEach((k) => (el.style[k] = ic[k]));
+      el.classList.add('xdt-mi-nu');
+    }
     el.setAttribute('role', 'menuitem');
     el.tabIndex = 0;
     el.style.minHeight = h + 'px';
@@ -1354,19 +1421,19 @@
   }
   function processMenus() {
     // 同じ項目が複数あれば、最後の1つだけ残す
-    document.querySelectorAll('#layers > *').forEach((layer) => {
+    document.querySelectorAll('#layers > *,[data-base-ui-portal]').forEach((layer) => {
       const seen = new Set();
       Array.from(layer.querySelectorAll('.xdt-mi')).reverse().forEach((el) => { const k = el.dataset.xdtXk || el.dataset.xdtAct; if (seen.has(k)) el.remove(); else seen.add(k); });
     });
     document.querySelectorAll('[data-testid="Dropdown"],[role="menu"]').forEach((menu) => {
-      const layer = menu.closest('#layers > *') || menu;
+      const layer = layerOf(menu) || menu;
       if (layer.querySelector('.xdt-mi') || menu.closest('.xdt-mi')) return;
       const its = Array.from(menu.querySelectorAll('[role="menuitem"]')).filter((x) => !x.closest('.xdt-mi'));
       if (!its.length) return;
       const txt = its.map((x) => x.textContent || '').join('|');
       // プロフィール(ユーザー)の「…」メニューを最優先で判定する。
       // ポスト用の項目を含まず、プロフィール固有の項目(このアカウントについて/リスト/プロフィールのリンク/@○○さんを報告 等)を含むもの。
-      const isPostMenu = /ポストを報告|Report post|ポストのアクティビティ|Post activity|興味がない|Not interested|埋め込む|Embed post|アナリティクスを表示|View post analytics|このポスト|ピン留め|Pin to|固定表示|返信できるアカウント|Who can reply/i.test(txt);
+      const isPostMenu = /ポストを報告|Report post|ポストのアクティビティ|Post activity|興味がない|Not interested|埋め込|Embed post|アナリティクスを表示|View post analytics|このポスト|ピン留め|固定する|Pin to|返信できるユーザー|固定表示|返信できるアカウント|Who can reply/i.test(txt);
       const isProfileMenu = !isPostMenu && /@[A-Za-z0-9_]{1,15}/.test(txt)
         && /このアカウントについて|About this account|リストから追加|リストを表示|プロフィールのリンクをコピー|Copy link to profile|さんを報告|さんをブロック|Block @|リポストをオフ|Turn off Reposts/i.test(txt);
       if (isProfileMenu) {
@@ -1384,6 +1451,7 @@
         return;
       }
       const kind = /設定とプライバシー|Settings and privacy/i.test(txt) ? 'more'
+        : /ポストを報告|Report post|興味がない|Not interested|固定する|Pin to|ポストを削除|Delete post|返信できるユーザー|who can reply/i.test(txt) ? 'caret' // 新しいUIの「…」には「リンクをコピー」もある
         : /リンクをコピー|Copy link/i.test(txt) ? 'share'
         : /ポストを報告|Report post|埋め込む|Embed post|コミュニティノート|アクティビティ|アナリティクス|Post activity/i.test(txt) ? 'caret' : '';
       if (!kind) return;
@@ -1436,11 +1504,13 @@
     if (t) t.textContent = locked ? '削除ロックを解除' : '削除しないようにロック';
   }
   // 枠(行)単位で扱うため、1つの子しか持たない入れ物をたどって「行」を求める
-  const rowUnit = (el) => { let u = el; for (let i = 0; i < 6 && u.parentElement && u.parentElement.children.length === 1 && !u.parentElement.matches('#layers,[data-testid="sidebarColumn"],[data-testid="primaryColumn"],main,header,nav,body,#react-root'); i++) u = u.parentElement; return u; };
+  const rowUnit = (el) => { let u = el; for (let i = 0; i < 6 && u.parentElement && u.parentElement.children.length === 1 && !u.parentElement.matches('#layers,[data-base-ui-portal],[role="menu"],[role="dialog"],[data-testid="sidebarColumn"],[data-testid="primaryColumn"],main,header,nav,body,#react-root'); i++) u = u.parentElement; return u; };
   // 「もっと見る」メニュー: role属性に頼らず、項目の文字から探す
   function findMoreMenu() {
-    const root = document.getElementById('layers');
-    if (!root) return null;
+    for (const root of document.querySelectorAll('#layers,[data-base-ui-portal]')) { const r = moreMenuIn(root); if (r) return r; }
+    return null;
+  }
+  function moreMenuIn(root) {
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let n;
     while ((n = w.nextNode())) {
@@ -1448,7 +1518,7 @@
       let u = n.parentElement;
       while (u && u.parentElement && u.parentElement.children.length < 3) u = u.parentElement;
       const box = u && u.parentElement;
-      if (!box || box.children.length < 3 || box.children.length > 16) continue;
+      if (!box || box.children.length < 3 || box.children.length > 30) continue;
       if (!/広告|Ads|コミュニティ|Communities|スペース|Spaces|ビジネス|Business|リスト|Lists/i.test(box.textContent || '')) continue;
       return { box, unit: u };
     }
@@ -1511,25 +1581,47 @@
     });
   }
   // 追加項目を左サイドメニューの「プロフィール」の上に出す(place === 'left' の項目)
+  // 新しいUI: X の項目を複製して、絵と文字だけ差し替える(メニューの開閉に合わせて文字が出入りするのもそのまま使える)
+  function navItemNu(nav, it) {
+    const src = Array.from(nav.querySelectorAll('a[aria-label][href]')).find((x) => !x.classList.contains('xdt-navn') && x.getAttribute('data-status') !== 'active' && !x.hasAttribute('aria-current') && x.querySelector('svg') && x.querySelector('[data-label]'));
+    if (!src) return null;
+    const a = src.cloneNode(true);
+    [a].concat(Array.from(a.querySelectorAll('*'))).forEach((e) => ['id', 'data-testid', 'data-status', 'aria-current', 'aria-describedby'].forEach((k) => e.removeAttribute(k)));
+    a.classList.remove('xdt-gone');
+    a.classList.add('xdt-navn');
+    const svg = a.querySelector('svg'), box = svg.closest('span[class*="size-"]') || svg.parentElement;
+    box.innerHTML = `<span class="xdt-navn-i">${it.key === 'lists' ? LISTS_SVG : it.emoji}</span>`;
+    const lb = a.querySelector('[data-label]');
+    lb.textContent = it.label;
+    lb.setAttribute('data-label', it.label);
+    a.setAttribute('aria-label', it.label);
+    return a;
+  }
   function processLeftExtras() {
-    const nav = document.querySelector('header[role="banner"] nav');
+    const nav = document.querySelector(NAV);
     if (!nav) return;
     const items = extraItemsAll().filter((i) => i.place === 'left');
     const present = new Set(items.map((i) => i.key));
-    nav.querySelectorAll('.xdt-navx').forEach((n) => { if (!present.has(n.dataset.xdtXk)) n.remove(); });
+    nav.querySelectorAll('.xdt-navx,.xdt-navn').forEach((n) => { if (!present.has(n.dataset.xdtXk)) n.remove(); });
     const prof = nav.querySelector('a[data-testid="AppTabBar_Profile_Link"]')
       || Array.from(nav.querySelectorAll('a[role="link"],a[href]')).find((a) => /^(プロフィール|Profile)$/.test(((a.getAttribute('aria-label') || a.textContent) || '').trim()));
     const profRow = prof ? navRow(prof, nav) : null;
     const ref = profRow;
     items.forEach((it) => {
-      let a = nav.querySelector(`.xdt-navx[data-xdt-xk="${CSS.escape(it.key)}"]`);
+      let a = nav.querySelector(`:is(.xdt-navx,.xdt-navn)[data-xdt-xk="${CSS.escape(it.key)}"]`);
       if (!a) {
-        a = document.createElement('a');
-        a.className = 'xdt-navx'; a.dataset.xdtXk = it.key; a.href = it.url; a.setAttribute('role', 'link');
-        const icon = it.key === 'lists' ? LISTS_SVG : it.emoji;
-        a.innerHTML = `<span class="xdt-navx-i">${icon}</span><span class="xdt-navx-t">${esc(it.label)}</span>`;
+        a = XDT.newUi() ? navItemNu(nav, it) : null;
+        if (!a) {
+          if (XDT.newUi() && !nav.querySelector('a svg')) return; // メニューがまだ描かれていない
+          a = document.createElement('a');
+          a.className = 'xdt-navx';
+          const icon = it.key === 'lists' ? LISTS_SVG : it.emoji;
+          a.innerHTML = `<span class="xdt-navx-i">${icon}</span><span class="xdt-navx-t">${esc(it.label)}</span>`;
+        }
+        a.dataset.xdtXk = it.key; a.href = it.url; a.setAttribute('role', 'link');
         a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); location.assign(a.getAttribute('href')); });
       } else { a.href = it.url; }
+      if (XDT.newUi() && a.isConnected) return; // 毎回入れ直すと、X 側の並び替えの処理が動き続ける
       if (ref && ref.parentElement) ref.parentElement.insertBefore(a, ref); else nav.appendChild(a);
     });
   }
@@ -1685,12 +1777,12 @@
   const COPY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>';
   const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
   function nameText(un) {
-    const holder = un.querySelector('div[dir="ltr"],div[dir="auto"]') || un;
+    const holder = nameHolder(un) || un;
     let out = '';
     (function rec(n) {
       for (const c of n.childNodes) {
         if (c.nodeType === 3) out += c.data;
-        else if (c.nodeType === 1 && !c.classList.contains('xdt-copy') && c.tagName !== 'svg') { if (c.tagName === 'IMG') out += c.alt || ''; else rec(c); }
+        else if (c.nodeType === 1 && !c.matches('.xdt-copy,.xdt-fav,.xdt-relb,.xdt-rel') && c.tagName !== 'svg') { if (c.tagName === 'IMG') out += c.alt || ''; else rec(c); }
       }
     })(holder);
     return out.trim();
@@ -1700,7 +1792,7 @@
     if (!un) return;
     const mk = (kind, title) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'xdt-copy'; b.dataset.kind = kind; b.title = title; b.innerHTML = COPY_SVG; return b; };
     if (S.copyName) {
-      const holder = un.querySelector('div[dir="ltr"],div[dir="auto"]');
+      const holder = nameHolder(un);
       if (holder && !holder.querySelector('.xdt-copy[data-kind="name"]')) holder.appendChild(mk('name', 'ユーザー名(表示名)をコピー'));
     } else un.querySelectorAll('.xdt-copy[data-kind="name"]').forEach((b) => b.remove());
     if (S.copyScreen) {
@@ -1724,7 +1816,7 @@
     if (!S.numDetail) return;
     const u = users.get(lower);
     if (!u || typeof u.statuses !== 'number') return;
-    document.querySelectorAll('[data-testid="primaryColumn"] [dir="ltr"]').forEach((el) => {
+    document.querySelectorAll('[data-testid="primaryColumn"] [dir="ltr"],[data-xdt-ui="postcount"]').forEach((el) => {
       if (el.children.length > 2) return;
       if (/^[\d.,]+\s*(万|億|千|[KMB])?\s*(件のポスト|ポスト|posts?)$/i.test((el.textContent || '').trim())) applyNumber(el, [u.statuses]);
     });
@@ -1797,11 +1889,12 @@
     try {
       realClick(btn);
       let it = null;
-      for (let i = 0; i < 25 && !it; i++) {
-        await sleep(60);
-        it = Array.from(document.querySelectorAll('[role="menuitem"],[role="option"]')).find((x) => !x.closest('.xdt-mi') && want.test((x.textContent || '').trim()));
+      for (let i = 0; i < 75 && !it; i++) {
+        await sleep(20);
+        it = Array.from(document.querySelectorAll('[role="menuitem"],[role="option"],[role="menuitemradio"]')).find((x) => !x.closest('.xdt-mi') && want.test((x.textContent || '').trim()));
       }
       if (!it) { closeMenu(); return false; }
+      if (it.getAttribute('aria-checked') === 'true') { closeMenu(); return true; } // もう選ばれている
       realClick(it);
       return true;
     } finally { setTimeout(() => (document.documentElement.dataset.xdtBusy = '0'), 500); }
@@ -1811,7 +1904,8 @@
   let autoBlkT = 0;
   function processAutoBlock() {
     if (!S.oneClickBlock) return;
-    const cf = document.querySelector('[data-testid="confirmationSheetConfirm"]');
+    const cf = document.querySelector('[data-testid="confirmationSheetConfirm"]')
+      || Array.from(document.querySelectorAll('[data-base-ui-portal] [data-slot="xds-modal-surface"]')).filter((d) => /ブロックしますか|Block @/i.test(d.textContent || '')).map((d) => Array.from(d.querySelectorAll('button')).find((b) => /^(ブロック|Block)$/i.test((b.textContent || '').trim()))).find(Boolean);
     if (!cf) return;
     const t = (cf.textContent || '').trim();
     // 確認ボタンが「ブロック」のときだけ自動実行(ブロック解除・削除・フォロー解除などは対象外)
@@ -1834,17 +1928,23 @@
   }
   let fsDone = false, fsTries = 0, fsT = 0, mfDone = null, mfTries = 0, mfT = 0;
   function processTasks() {
+    const nu = XDT.newUi();
     // フォロー中フィードを強制
     if (location.pathname !== '/home') ffDone = false;
     else if (S.forceFollowing && !ffDone) {
-      const f = Array.from(document.querySelectorAll('[data-testid="primaryColumn"] [role="tablist"] [role="tab"]')).find((t) => /^(フォロー中|Following)$/.test((t.textContent || '').trim()));
+      const f = Array.from(document.querySelectorAll('[data-testid="primaryColumn"] [role="tablist"] [role="tab"]')).find((t) => /^(フォロー中|Following)$/.test(tabLabel(t)));
       if (f) { ffDone = true; if (f.getAttribute('aria-selected') !== 'true') f.click(); }
     }
     // ホームの「フォロー中」の並び順(人気/最新)
     if (location.pathname !== '/home') { fsDone = false; fsTries = 0; }
     else if (S.followSort !== 'off' && !fsDone && fsTries < 8 && Date.now() - fsT > 800) {
       const sel = document.querySelector('[data-testid="primaryColumn"] [role="tab"][aria-selected="true"]');
-      if (sel && /^(フォロー中|Following)$/.test((sel.textContent || '').trim())) {
+      if (nu) { // 新しいUI: 並び順は「フォロー中」のタブをもう一度押すと出るメニューにある
+        if (sel && /^(フォロー中|Following)$/.test(tabLabel(sel)) && sel.getAttribute('aria-haspopup') === 'menu') {
+          fsT = Date.now(); fsTries++; fsDone = true;
+          menuPick(sel, S.followSort === 'popular' ? /^(人気|Popular)$/i : /^(最新|Latest|Recent)$/i).then((ok) => { if (!ok) fsDone = false; });
+        }
+      } else if (sel && /^(フォロー中|Following)$/.test((sel.textContent || '').trim())) {
         fsT = Date.now(); fsTries++;
         const btn = Array.from(document.querySelectorAll('[data-testid="primaryColumn"] [aria-haspopup="menu"],[data-testid="primaryColumn"] [role="button"],[data-testid="primaryColumn"] button')).find((b) => /^(人気|最新|Popular|Latest|Recent)$/i.test((b.textContent || '').trim()) && !b.closest('article'));
         if (btn) {
@@ -1870,10 +1970,10 @@
         const FILTER_LABEL = /^(すべて(のメディア)?|動画|画像|写真|メディア|GIFs?|Videos?|Photos?|Images?|All|Media)$/i;
         // 1) フィルタのドロップダウン(現在値=すべて/動画 等)を探してメニューから「画像」を選ぶ
         const trig = Array.from(document.querySelectorAll('[data-testid="primaryColumn"] [role="button"],[data-testid="primaryColumn"] button,[data-testid="primaryColumn"] [role="tab"]'))
-          .find((b) => !b.closest('article') && FILTER_LABEL.test((b.textContent || '').trim()) && (b.getAttribute('aria-haspopup') === 'menu' || b.querySelector('svg')));
-        if (trig && IMG_LABEL.test((trig.textContent || '').trim())) { mfDone = base; }
+          .find((b) => !b.closest('article') && FILTER_LABEL.test(tabLabel(b)) && (nu ? b.matches('[role="tab"][aria-selected="true"][aria-haspopup="menu"]') : b.getAttribute('aria-haspopup') === 'menu' || b.querySelector('svg')));
+        if (trig && IMG_LABEL.test(tabLabel(trig))) { mfDone = base; }
         else if (trig) { mfDone = base; menuPick(trig, IMG_LABEL).then((ok) => { if (!ok) mfDone = null; }); }
-        else {
+        else if (!nu) {
           // 2) フォールバック: 文言がちょうど「画像/写真」の要素(タブ/ボタン/リンク/メニュー項目)を直接クリック
           const direct = Array.from(document.querySelectorAll('[data-testid="primaryColumn"] [role="tab"],[data-testid="primaryColumn"] [role="menuitem"],[data-testid="primaryColumn"] [role="option"],[data-testid="primaryColumn"] a[role="link"],[data-testid="primaryColumn"] [role="button"]'))
             .find((b) => !b.closest('article') && IMG_LABEL.test((b.textContent || '').trim()));
@@ -1892,6 +1992,7 @@
         if (btn) {
           const want = { relevance: /関連性|Relevan/i, recent: /最新|Recen|Latest/i, likes: /いいね|Likes/i }[S.replySort];
           if (want.test(btn.textContent || '')) st.ok = true;
+          else if (nu) { st.ok = true; menuPick(btn, want).then((ok) => { if (!ok) st.ok = false; }); }
           else {
             document.documentElement.dataset.xdtBusy = '1';
             btn.click();
@@ -2110,7 +2211,7 @@
   const METRICS = [
     ['reply', '[data-testid="reply"]'], ['repost', '[data-testid="retweet"],[data-testid="unretweet"],a[href$="/retweets"]'],
     ['quote', 'a[href$="/quotes"],a[href$="/retweets/with_comments"]'], ['like', '[data-testid="like"],[data-testid="unlike"],a[href$="/likes"]'],
-    ['bookmark', '[data-testid="bookmark"],[data-testid="removeBookmark"]'], ['view', 'a[href$="/analytics"]'],
+    ['bookmark', '[data-testid="bookmark"],[data-testid="removeBookmark"]'], ['view', VIEW_SEL],
   ];
   function applyMetrics(a, rec) {
     const g = getGroup(a);
@@ -2123,7 +2224,7 @@
   function homeState() {
     if (location.pathname !== '/home') return null;
     const t = document.querySelector('[data-testid="primaryColumn"] [role="tablist"] [role="tab"][aria-selected="true"]');
-    const txt = t ? (t.textContent || '').trim() : '';
+    const txt = tabLabel(t);
     return !txt ? null : /おすすめ|For you/i.test(txt) ? 'foryou' : 'following';
   }
 
@@ -2172,7 +2273,7 @@
     if (sn) {
       e.preventDefault(); e.stopPropagation();
       const root = sn.closest('[role="dialog"],[aria-modal="true"],[data-testid="primaryColumn"]') || document;
-      snEditor = root.querySelector('[data-testid^="tweetTextarea_"] [contenteditable="true"]') || root.querySelector('[contenteditable="true"][role="textbox"]') || root.querySelector('[contenteditable="true"]');
+      snEditor = (XDT.newUi() && (sn.closest('form,[data-composer]') || root).querySelector(EDITOR)) || root.querySelector(EDITOR) || root.querySelector('[contenteditable="true"][role="textbox"]') || root.querySelector('[contenteditable="true"]');
       openSnipPop(sn.getBoundingClientRect());
       return;
     }
@@ -2249,7 +2350,7 @@
       case 'snipview': { popMode = 'snip'; refreshSnipPop(); break; }
       case 'draftins': { const ds = XDT.drafts ? XDT.drafts() : []; const dr = ds.find((x) => x.id === d.id); if (dr) insertSnippet(dr.text); break; } // ポップは閉じない
       case 'draftdel': { if (XDT.delDraft) XDT.delDraft(d.id); refreshSnipPop(); break; }
-      case 'draftsave': { const ed = snEditorEl(); const t = ed ? (ed.textContent || '') : ''; if (t.trim() && XDT.saveDraft) XDT.saveDraft(t); refreshSnipPop(); break; }
+      case 'draftsave': { const ed = snEditorEl(); const t = edText(ed); if (t.trim() && XDT.saveDraft) XDT.saveDraft(t); refreshSnipPop(); break; }
     }
   }, true);
 
@@ -2417,7 +2518,7 @@
   /* ============================ 定型文のポップ(挿入・追加・削除・返信相手の名前) ============================ */
   function snEditorEl() {
     const root = (snEditor && snEditor.closest('[role="dialog"],[data-testid="primaryColumn"]')) || document;
-    return (snEditor && snEditor.isConnected && snEditor) || root.querySelector('[data-testid^="tweetTextarea_"] [contenteditable="true"]') || document.querySelector('[data-testid^="tweetTextarea_"] [contenteditable="true"]');
+    return (snEditor && snEditor.isConnected && snEditor) || root.querySelector(EDITOR) || document.querySelector(EDITOR);
   }
   // host の中から「返信先 / Replying to」の行を1つ返す(入力欄を含まない・最も具体的=小さい要素)。
   // 「返信先 : @ID さん」のようにリンクでなく文字でも拾えるよう、@ID を含む文字列で判定する。
@@ -2491,6 +2592,7 @@
     });
     return out;
   }
+  XDT.EDITOR = EDITOR; XDT.edText = edText;
   XDT._replyNamesTest = replyNames; // テスト用フック
   XDT._inReplyTest = inReplyCompose;
   let popMode = 'snip'; // 'snip' | 'draft'
@@ -2526,8 +2628,9 @@
   function refreshSnipPop() { const p = document.querySelector('.xdt-pop'); if (p) p.innerHTML = snipPopHtml(); }
 
   /* ============================ 適用ループ ============================ */
-  let timer = 0, pend = false;
-  XDT.schedule = () => { if (timer) return; timer = setTimeout(() => { timer = 0; apply(); }, 70); };
+  let timer = 0, pend = false, lastEnd = 0, gap = 70;
+  // 前回から間が空いていればすぐに、続けて変化しているときは処理にかかった時間の4倍(最低0.07秒)は空けて反映する
+  XDT.schedule = () => { if (timer) return; timer = setTimeout(apply, Math.max(8, lastEnd + gap - performance.now())); };
   // 新しいポストが描画された直後は、画面に描かれる前(マイクロタスク)に反映して高さの後変更を防ぐ
   XDT.now = () => { if (pend) return; pend = true; queueMicrotask(() => { pend = false; apply(); }); };
   // 設定変更: 取り外し→再描画を同じ処理内で行い、途中の状態が画面に出ない(一瞬崩れない)ようにする
@@ -2543,10 +2646,12 @@
     if (XDT.extraReset) try { XDT.extraReset(); } catch (e) {}
     document.querySelectorAll('article[data-xdt-mark]').forEach((a) => delete a.dataset.xdtMark);
     document.querySelectorAll('[data-xdt-ut]').forEach((el) => delete el.dataset.xdtUt);
-    document.querySelectorAll('.xdt-sq').forEach((el) => { el.classList.remove('xdt-sq'); delete el.dataset.xdtSqd; });
+    // 四角アイコンは、オフのときだけ外す(オンのまま外すと、次に付け直すまで丸に戻って見える)
+    if (!S.avatarSquare) document.querySelectorAll('.xdt-sq,[data-xdt-sqd]').forEach((el) => { el.classList.remove('xdt-sq'); delete el.dataset.xdtSqd; delete el.dataset.xdtSqn; });
+    sqLast = 0;
     apply();
   };
-  const hasNew = (n) => n.nodeType === 1 && ((n.parentElement && n.parentElement.closest('#layers')) || n.id === 'layers' || n.tagName === 'ARTICLE' || (n.matches && n.matches('[data-testid="cellInnerDiv"]')) || (n.querySelector && n.querySelector('article,[data-testid="cellInnerDiv"]')));
+  const hasNew = (n) => n.nodeType === 1 && !/(^|\s)xdt-/.test(n.getAttribute('class') || '') && ((n.parentElement && n.parentElement.closest('#layers,[data-base-ui-portal]')) || n.id === 'layers' || n.hasAttribute('data-base-ui-portal') || n.tagName === 'ARTICLE' || (n.matches && n.matches('[data-testid="cellInnerDiv"]')) || (n.querySelector && n.querySelector('article,[data-testid="cellInnerDiv"]')));
   const mo = new MutationObserver((recs) => {
     for (const r of recs) for (const n of r.addedNodes) if (hasNew(n)) { XDT.now(); return; }
     XDT.schedule();
@@ -2556,7 +2661,13 @@
   (XDT.safeInterval || setInterval)(XDT.schedule, 1500); // 再描画で消えた表示を確実に復元(context無効時は自動停止)
 
   function apply() {
+    clearTimeout(timer); timer = 0; // 待っていた分もまとめて済ませる
+    const t = performance.now();
+    try { applyAll(); } finally { lastEnd = performance.now(); gap = Math.min(400, Math.max(70, (lastEnd - t) * 4)); }
+  }
+  function applyAll() {
     if (!XDT.ready || !document.body) return;
+    if (XDT.nuWait()) { processDataset(); return; }
     mo.disconnect();
     const run = (f, name) => { try { f(); } catch (e) { stats.err++; stats.lastErr = (name || f.name || '処理') + ': ' + String((e && e.message) || e); } };
     try {
@@ -2572,6 +2683,8 @@
       run(() => {
         document.querySelectorAll('article').forEach((a) => {
           try {
+            // 新しいUI: 準備ができていないポストと、引用の中のポスト(article が入れ子になっている)は触らない
+            if (XDT.newUi() && (!a.dataset.xdtPost || a.parentElement.closest('article'))) return;
             const info = articleInfo(a);
             if (!info) return;
             const rec = tweets.get(info.id);

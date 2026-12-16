@@ -57,8 +57,11 @@
     if (!S.linkExpand) return;
     document.querySelectorAll('a[href^="https://t.co/"],a[href^="http://t.co/"]').forEach((a) => {
       if (a.closest('.xdt-pop,.xdt-ppanel')) return;
+      const art = XDT.newUi() && a.closest('article');
+      if (art && !art.dataset.xdtPost) return; // 新しいUI: 準備ができるまで待つ
       const href = a.getAttribute('href').replace(/^http:/, 'https:').replace(/[?#].*$/, '');
-      const exp = XDT.tco.get(href) || fromText(a);
+      const ttl = (a.getAttribute('title') || '').replace(/\n/g, '');
+      const exp = XDT.tco.get(href) || fromText(a) || (/^https?:\/\/\S+$/.test(ttl) ? ttl : ''); // 新しいUIは title に本来のURLを持つ
       if (!exp || /^https?:\/\/t\.co\//.test(exp)) return;
       a.dataset.xdtExp = exp;
       a.dataset.xdtTco = href;
@@ -171,13 +174,14 @@
   /* ============================ 投稿前の確認 ============================ */
   let confirmEl = null;
   const SENDBTN = '[data-testid="tweetButton"],[data-testid="tweetButtonInline"]';
+  const EDS = '[data-testid^="tweetTextarea_"][contenteditable="true"],' + XDT.EDITOR;
   const composeRoot = (el) => el.closest('[role="dialog"],[aria-modal="true"]') || el.closest('[data-testid="primaryColumn"]') || document;
   function closeConfirm() { if (confirmEl) { confirmEl.remove(); confirmEl = null; } }
   function askPost(btn) {
     closeConfirm();
     const root = composeRoot(btn);
-    const eds = Array.from(root.querySelectorAll('[data-testid^="tweetTextarea_"][contenteditable="true"],[data-testid^="tweetTextarea_"] [contenteditable="true"]'));
-    const text = eds.map((e) => (e.textContent || '').trim()).filter(Boolean).join('\n\n');
+    const eds = Array.from(((XDT.newUi() && btn.closest('form')) || root).querySelectorAll(EDS));
+    const text = eds.map((e) => XDT.edText(e).trim()).filter(Boolean).join('\n\n');
     const label = (btn.textContent || '').trim() || t('ポストする');
     const ov = document.createElement('div');
     ov.className = 'xdt-confirm';
@@ -215,10 +219,10 @@
   // Ctrl+Enter / ⌘+Enter での投稿にも確認を挟む
   window.addEventListener('keydown', (e) => {
     if (!S.postConfirm || e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || confirmEl) return;
-    const ed = e.target instanceof Element && e.target.closest('[contenteditable="true"]');
+    const ed = e.target instanceof Element && e.target.closest('[contenteditable="true"],textarea');
     if (!ed || !ed.closest('[data-testid^="tweetTextarea_"]')) return;
-    const btn = composeRoot(ed).querySelector(SENDBTN);
-    if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
+    const btn = ((XDT.newUi() && ed.closest('form')) || composeRoot(ed)).querySelector(SENDBTN);
+    if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
     e.preventDefault(); e.stopImmediatePropagation();
     askPost(btn);
   }, true);
@@ -232,7 +236,7 @@
 
   /* ============================ 画像の ALT(代替テキスト)を表示 ============================ */
   // ALT が無い画像の alt は「画像」「Image」などの決まった文字なので、それ以外を ALT として表示する
-  const ALT_GENERIC = /^(画像|写真|Image|Photo|埋め込み動画|Embedded video|GIF)$/i;
+  const ALT_GENERIC = /^(画像|写真|Image|Photo|埋め込み動画|Embedded video|動画のサムネイル|Video thumbnail|GIF)$/i;
   // 最初はたたんでおき、「ALT」を押すと開く。X がポストを描き直しても、開いたものは開いたままにする
   const altOpen = new Set();
   function altBox() {
@@ -325,10 +329,10 @@
       const root = tb.parentElement;
       if (!root) return;
       let el = root.querySelector(':scope > .xdt-cinfo');
-      const box = composeRoot(tb);
-      const eds = any ? Array.from(box.querySelectorAll('[data-testid^="tweetTextarea_"][contenteditable="true"],[data-testid^="tweetTextarea_"] [contenteditable="true"]')).filter((e, i, arr) => !arr.some((o) => o !== e && o.contains(e))) : [];
+      const box = (XDT.newUi() && tb.closest('form')) || composeRoot(tb);
+      const eds = any ? Array.from(box.querySelectorAll(EDS)).filter((e, i, arr) => !arr.some((o) => o !== e && o.contains(e))) : [];
       if (!eds.length) { if (el) el.remove(); return; }
-      const texts = eds.map((e) => (e.innerText || e.textContent || '').replace(/​/g, '').trim());
+      const texts = eds.map((e) => (e.tagName === 'TEXTAREA' ? e.value : e.innerText || e.textContent || '').replace(/​/g, '').trim());
       const items = [];
       if (S.composeCount) {
         texts.forEach((s, i) => {

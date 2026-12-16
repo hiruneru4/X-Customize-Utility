@@ -20,6 +20,17 @@
     return id;
   }
   XDT.safeInterval = safeInterval;
+  // X の新しいUI(data-testid が無い画面)かどうか。目印は newui.js が付ける
+  let nuState = null;
+  XDT.newUi = () => {
+    if (nuState === null) {
+      if (document.getElementById('react-root')) nuState = false;
+      else if (document.querySelector('[data-app-frame],link[href*="/x-web/"],script[src*="/x-web/"]')) nuState = true;
+    }
+    return nuState === true;
+  };
+  // 新しいUIで、X が画面の準備を終えるまで待つ(途中で手を加えると X が画面を作り直してしまう)
+  XDT.nuWait = () => XDT.newUi() && document.documentElement.getAttribute('data-xdt-nu') !== '1';
   const lset = (o, cb) => { try { if (CTX()) chrome.storage.local.set(o, cb); } catch (e) {} };
   XDT.lset = lset;
 
@@ -343,7 +354,35 @@
       else if (d.type === 'react' && !isHelper) { stats.react++; onReact(d); }
     } catch (err) { stats.err++; stats.lastErr = String(err && err.message || err); }
   });
+  // 新しいUI: newui.js からの知らせ(目印を付けた / ポストのデータを読んだ)。画面に描かれる前に反映する
+  document.addEventListener('xdt-nu', (e) => {
+    try {
+      const d = JSON.parse(e.detail);
+      if (d.type === 'relay') { stats.react++; onRelay(d); }
+      (XDT.now || XDT.schedule)();
+    } catch (err) { stats.err++; stats.lastErr = String(err && err.message || err); }
+  });
 
+  // 新しいUI: newui.js が Relay から読んで GraphQL と同じ形にしたデータ
+  function onRelay(d) {
+    (d.users || []).forEach(ingestUser);
+    const own = [];
+    (d.items || []).forEach((it) => {
+      const arr = [];
+      walk(it.content, { op: it.op || 'NewUI', meta: null, vis: null, collect: arr }, 0);
+      if (arr[0]) own.push(arr[0]);
+    });
+    routeAdd(own.map((t) => t.id));
+    if (isHelper && !helperSent && /^\/search/.test(location.pathname)) {
+      // 内部の検索確認。検索した人のポストが読めたときだけ返す(読めないときは時間切れ=「不明」にして、誤って「あり」と出さない)
+      const q = qs.get('q') || '', m = q.match(/from:@?(\w+)/i);
+      if (m && own.some((t) => isBy(t, m[1]))) {
+        helperSent = true;
+        window.parent.postMessage({ __xdtHelper: 1, rawQuery: q, ids: own.map((t) => t.id), authors: own.map(authorOf).filter(Boolean), tpl: null }, location.origin);
+      }
+    }
+    trim();
+  }
   function onReact(d) {
     routeAdd((d.tweets || []).filter((t) => t && t.id).map((t) => t.id));
     (d.users || []).forEach(reactUser);

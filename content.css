@@ -29,7 +29,7 @@ html .xdt-lock, .xdt-lock { background-color: color-mix(in srgb, var(--xdt-lockc
 /* 絞り込みで隠すポスト / メニュー自動操作中は見えなくする */
 .xdt-hide { display: none !important; }
 .xdt-fhide { display: none !important; }
-html[data-xdt-busy="1"] #layers { opacity: 0 !important; }
+html[data-xdt-busy="1"] :is(#layers, [data-base-ui-portal]:has([role="menu"])) { opacity: 0 !important; }
 
 /* ===== チップ(固定幅スロットで位置を固定) ===== */
 .xdt-tbadges { display: block; margin: 2px 0; overflow: visible; font-family: inherit; flex: none; flex-shrink: 0; box-sizing: content-box; }
@@ -153,10 +153,10 @@ article[data-xdt-mark="both"] { box-shadow: inset 3px 0 0 #00ba7c, inset 6px 0 0
 .xdt-snb:hover { background: rgba(128,128,128,.18); }
 
 /* ===== URL・ハッシュタグ: マーカーと下線は別々 ===== */
-html[data-xdt-url-mark="1"] [data-testid="tweetText"] a[href^="https://t.co/"] { background: color-mix(in srgb, var(--xdt-url) 40%, transparent); border-radius: 3px; padding: 0 2px; }
-html[data-xdt-url-line="1"] [data-testid="tweetText"] a[href^="https://t.co/"] { text-decoration: underline !important; text-decoration-color: var(--xdt-urlline); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+html[data-xdt-url-mark="1"] [data-testid="tweetText"] :is(a[href^="https://t.co/"], a[data-xdt-exp]) { background: color-mix(in srgb, var(--xdt-url) 40%, transparent); border-radius: 3px; padding: 0 2px; }
+html[data-xdt-url-line="1"] [data-testid="tweetText"] :is(a[href^="https://t.co/"], a[data-xdt-exp]) { text-decoration: underline !important; text-decoration-color: var(--xdt-urlline) !important; text-decoration-thickness: 2px !important; text-underline-offset: 3px; }
 html[data-xdt-hash-mark="1"] [data-testid="tweetText"] a[href*="/hashtag/"] { background: color-mix(in srgb, var(--xdt-hash) 40%, transparent); border-radius: 3px; padding: 0 2px; }
-html[data-xdt-hash-line="1"] [data-testid="tweetText"] a[href*="/hashtag/"] { text-decoration: underline !important; text-decoration-color: var(--xdt-hashline); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+html[data-xdt-hash-line="1"] [data-testid="tweetText"] a[href*="/hashtag/"] { text-decoration: underline !important; text-decoration-color: var(--xdt-hashline) !important; text-decoration-thickness: 2px !important; text-underline-offset: 3px; }
 
 /* ===== ブックマーク数(公式アイコンの横) / 名前行の関係 / アカウントのぼかし ===== */
 .xdt-bmn { display: inline-block; flex: none; white-space: nowrap; }
@@ -165,6 +165,8 @@ html[data-xdt-hash-line="1"] [data-testid="tweetText"] a[href*="/hashtag/"] { te
 .xdt-blur:hover { filter: none; }
 
 /* ===== いいねを星にしたとき、縦線も黄色に連動 ===== */
+/* 新しいUI: いいねの星(アイコンが <use> のとき) */
+svg:has(> .xdt-starp) > use { display: none; }
 html[data-xdt-star="1"] article[data-xdt-mark="like"] { box-shadow: inset 3px 0 0 #ffad1f; }
 html[data-xdt-star="1"] article[data-xdt-mark="both"] { box-shadow: inset 3px 0 0 #00ba7c, inset 6px 0 0 #ffad1f; }
 
@@ -179,10 +181,10 @@ html[data-xdt-star="1"] article[data-xdt-mark="both"] { box-shadow: inset 3px 0 
 .xdt-relb.xdt-relb-under { display: block; width: fit-content; margin: 6px 0 0 auto; }
 
 /* アイコンを四角にする: アイコンの画像ビューア(拡大表示)にも反映 */
-html[data-xdt-square="1"] :is(#layers, [aria-modal="true"]) :is(img[src*="profile_images"], [style*="profile_images"], :has(> img[src*="profile_images"]), :has(> * > img[src*="profile_images"])) { border-radius: 12% !important; clip-path: none !important; }
+html[data-xdt-square="1"] :is(#layers, [aria-modal="true"], [data-base-ui-portal] [role="dialog"], [data-immersive-viewer]) :is(img[src*="profile_images"], [style*="profile_images"], :has(> img[src*="profile_images"]), :has(> * > img[src*="profile_images"])) { border-radius: 12% !important; clip-path: none !important; }
 
 /* ぼかし解除: 画像ビューア・引用ポスト・カードのメディアにも */
-html[data-xdt-unblur="1"] :is(#layers img[src*="pbs.twimg.com/media"], [data-testid="quoteTweet"] [data-testid="tweetPhoto"], [data-testid^="card.layout"][data-testid$=".media"]) { filter: none !important; }
+html[data-xdt-unblur="1"] :is(#layers img[src*="pbs.twimg.com/media"], [data-base-ui-portal] img[src*="pbs.twimg.com/media"], [data-immersive-viewer] img[src*="pbs.twimg.com/media"], [data-testid="quoteTweet"] [data-testid="tweetPhoto"], [data-testid^="card.layout"][data-testid$=".media"]) { filter: none !important; }
 html[data-xdt-unblur="1"] :is([data-testid="quoteTweet"] [data-testid="tweetPhoto"] *, [data-testid^="card.layout"][data-testid$=".media"] *) { filter: none !important; backdrop-filter: none !important; }
 
 /* 四角アイコン(DM一覧・DMの相手のプロフなどすべて) */
@@ -379,3 +381,24 @@ a[data-xdt-full="1"] > .xdt-tcou { word-break: break-all; }
 .xdt-ao button { padding: 4px 14px; border: 1px solid rgba(29,155,240,.6); border-radius: 9999px; background: transparent; color: rgb(29,155,240); font: 13px/20px -apple-system, "Segoe UI", system-ui, sans-serif; cursor: pointer; }
 .xdt-ao button.on { background: rgb(29,155,240); color: #fff; }
 .xdt-aoh { display: none !important; }
+
+/* ---- 新しいUI(2026-12〜) ---- */
+/* アイコンを四角にする: X のアイコンはすべて .x-avatar なので、CSS だけで指定する(描き直しや設定の切り替えで外れない) */
+html[data-xdt-square="1"] .x-avatar, html[data-xdt-square="1"] .x-avatar * { border-radius: 12% !important; }
+/* いいね・リポストの縦線: 本文の左端ではなく、余白を含むポストの枠の左端に引く */
+[data-xdt-ui="post"] article[data-xdt-mark] { box-shadow: none !important; }
+[data-xdt-ui="post"]:has(article[data-xdt-mark="like"]) { box-shadow: inset 3px 0 0 #f91880; }
+[data-xdt-ui="post"]:has(article[data-xdt-mark="rt"]) { box-shadow: inset 3px 0 0 #00ba7c; }
+[data-xdt-ui="post"]:has(article[data-xdt-mark="both"]) { box-shadow: inset 3px 0 0 #00ba7c, inset 6px 0 0 #f91880; }
+html[data-xdt-star="1"] [data-xdt-ui="post"]:has(article[data-xdt-mark="like"]) { box-shadow: inset 3px 0 0 #ffad1f; }
+html[data-xdt-star="1"] [data-xdt-ui="post"]:has(article[data-xdt-mark="both"]) { box-shadow: inset 3px 0 0 #00ba7c, inset 6px 0 0 #ffad1f; }
+/* ブックマーク数: アイコンと高さの中央をそろえる */
+.xdt-bmrow { display: flex !important; align-items: center; }
+/* コピーボタン: @の行は元から間隔が空いているので、その分を詰める */
+html[data-xdt-nu="1"] span.flex > button.xdt-copy { margin-left: -4px; }
+html[data-xdt-nu="1"] h1 > button.xdt-copy { position: relative; top: -1px; }
+/* 左のメニューに足す項目: X の項目を複製して使う */
+.xdt-navn-i { display: grid; place-items: center; width: 28px; height: 28px; font-size: 22px; line-height: 28px; }
+.xdt-navn-i svg { width: 26px !important; height: 26px !important; }
+/* メニューに足す項目 */
+.xdt-mi.xdt-mi-nu .xdt-mi-i { width: 20px; font-size: 16px; }

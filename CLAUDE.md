@@ -11,6 +11,7 @@ x.com（旧 Twitter）向けの Chrome / Firefox 拡張機能（Manifest V3）�
 | ファイル | 役割 |
 |---|---|
 | `injected.js` | ページ側（MAIN world）。X のネットワークレスポンスと React props を読み取り、`window.postMessage` でコンテンツ側へ渡す。`run_at: document_start`。 |
+| `newui.js` | ページ側（MAIN world）。X の新しいUI（`#react-root` が無く `data-testid` も無い画面）への対応。部品に今のUIと同じ `data-testid` を付け、Relay の保管庫から読んだデータを GraphQL と同じ形で c1 の `onRelay` へ渡す。今のUIでは何もしない。 |
 | `c1_core.js` | コンテンツ側その1。設定(S)・データ保持・取り込み・**判定ロジック**（シャドウバン/センシティブ/検索ban 等）。`window.XDT` を定義。 |
 | `c2_ui.js` | コンテンツ側その2。**UI の追加・非表示・メニュー・各種 processor**。`window.XDT` を共有して使う。 |
 | `c3_extra.js` | コンテンツ側その3。短縮URLの展開・文章コピー・新着案内の非表示・投稿前の確認・プロフィールを新しいタブで開く・隠された返信・「@○○として投稿」・ALT表示・投稿画面の情報(文字数/前のポストからの時間/おねだり注意)・投稿者の返信だけ表示。processor は `XDT.extras` に足し、設定切り替え時の後片付けは `XDT.extraReset`。 |
@@ -47,6 +48,18 @@ x.com（旧 Twitter）向けの Chrome / Firefox 拡張機能（Manifest V3）�
 - フォロー系ボタン testid: `{id}-follow`（フォロー/フォローバック）、`{id}-unfollow`（フォロー中）、`{id}-unblock`、`userFollowIndicator`（相手があなたをフォロー）。
 - **注意**: `primaryColumn` 配下には一覧(UserCell)・ホバーカード・ポストのボタンも混ざる。ヘッダーのボタンだけを対象にしたいときは `UserCell`・`article`・`HoverCard` を `closest` で除外して絞り込むこと（過去に一覧の他人のボタンを誤って非表示にするバグを出した）。
 
+### 新しいUI（2026-12〜）
+- 判定は `XDT.newUi()`（c1）。`<html data-xdt-nu="1">` が付くまで `apply()` は待つ（X が画面の準備（hydration）を終える前に手を加えると、画面が作り直されるため）。
+- `newui.js` が付ける目印: 今のUIと同じ `data-testid`、`data-xdt-post="投稿者/ID"`（article。これが無い article は触らない）、`data-xdt-ui="time|view|postcount|post|side|nav"`（post = 余白を含むポスト1件の枠。いいね・リポストの縦線はここに引く）、`data-xdt-dt`（日時。`<time>` が無いため）。
+- 反映の速さ: `newui.js` → c1 は `CustomEvent('xdt-nu')`（`detail` は JSON 文字列。その場で届く）で知らせ、`XDT.now()` で画面に描かれる前に反映する。待つ（`settled()` の 0.4 秒）のは、ページを開いた直後と、React が引き継ぐ前の状態を見た要素だけ。`look()` / `XDT.schedule()` の間隔は、処理にかかった時間に合わせて自動で空く（固定の待ち時間を足さない）。
+- 引用ポストは `article` の入れ子（`[data-slot="embedded-tweet-frame"]`）。内側の article は投稿ごとの処理から外す。
+- メニュー・ダイアログ・ホバーカードは `#layers` ではなく `[data-base-ui-portal]` の中に出る。両方を見るときは c2 の `LAYERS` / `layerOf` を使う。左メニューは `NAV`、名前の要素は `nameHolder`、投稿の入力欄（`textarea`）は `EDITOR` / `edText`。
+- タブは幅をそろえるために同じ文字を2回持つ（「おすすめおすすめ」）。文字の比較には `tabLabel` を使う。
+- メニューの選択項目は `menuitemradio`（`aria-checked` が今の値）。メディア欄の「画像」・「フォロー中」の並び順は、選択中のタブをもう一度押すと出るメニューにある。
+- 左メニューに足す項目は、X の項目を複製して作る（`navItemNu`。開閉に合わせて文字が出入りするため）。
+- アイコンはすべて `.x-avatar`。四角にするのは CSS だけで行う。
+- ログイン中の保存画面（ホーム・プロフィール・投稿画面）で確認済み。通知・チャット・画像ビューア・アカウント切り替え・添付ありの投稿画面・ホバーカードは実物が無く、X のコードからの推測。列の幅は未対応。
+
 ## ビルド
 
 拡張は素の JS/CSS（ビルド工程なし）。配布用 zip は `python build.py [出力フォルダ]`（既定 `dist/`）で2つ作る:
@@ -69,7 +82,7 @@ Firefox: `about:debugging#/runtime/this-firefox` → 「一時的なアドオン
 
 ### チェック項目の定番
 ```bash
-for f in i18n.js tips.js c1_core.js c2_ui.js c3_extra.js popup.js background.js injected.js; do node --check "$f"; done   # 構文
+for f in i18n.js tips.js c1_core.js c2_ui.js c3_extra.js popup.js background.js injected.js newui.js; do node --check "$f"; done   # 構文
 # DEFAULTS parity: c1_core.js と popup.js の DEFAULTS キー集合が完全一致すること
 ```
 

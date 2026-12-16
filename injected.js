@@ -203,6 +203,7 @@
 
   const sigs = new WeakMap();
   function scan() {
+    if (document.documentElement.hasAttribute('data-xdt-nu')) return; // 新しいUIのデータは newui.js が読む
     try {
       document.querySelectorAll('article[data-testid="tweet"]').forEach((a) => {
         const f = fiberOf(a);
@@ -230,8 +231,9 @@
       });
     } catch (e) {}
   }
-  let st = 0;
-  const sched = () => { if (st) return; st = setTimeout(() => { st = 0; scan(); }, 350); };
+  // 前回から間が空いていればすぐに、続けて変化しているときは 0.35 秒おきに調べる
+  let st = 0, last = 0;
+  const sched = () => { if (st) return; st = setTimeout(() => { st = 0; scan(); last = Date.now(); }, Math.max(20, last + 350 - Date.now())); };
   const start = () => {
     new MutationObserver(sched).observe(document.documentElement, { childList: true, subtree: true });
     setInterval(scan, 2500);
