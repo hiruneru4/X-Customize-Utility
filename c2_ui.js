@@ -305,8 +305,8 @@
 
   /* ============================ ポスト下の表示 ============================ */
   const disp = (st, v) => (st === 'ok' ? '正常' : st === 'bad' ? '疑い' : v);
-  // シャドウバン判定: 次のどちらかなら「疑い」。(1) X がアカウントに付けた印がある(XDT.shadowMarks。Shadowban Scanner などと同じ)
-  // (2) From検索に出ない(XDT.searchState。shadowban.eu などと同じ。時間をあけて2回とも0件のときだけ)
+  // シャドウバン判定: 次のどちらかなら「疑い」。(1) X がアカウントに付けた印がある(XDT.shadowMarks)
+  // (2) From検索に出ない(XDT.searchState。時間をあけて2回とも0件のときだけ)
   // 表示は必ず「なし」か「疑い」。まだ確かめ終わっていないときは灰色の「なし」。4つ目は「押して確認中」(薄く表示する)
   function shadowOverall(u, ps, pg, name) {
     const busy = !!(ps && ps.running), marks = XDT.shadowMarks(u), e = XDT.searchState(name) || {}, known = !!(u && u.id && typeof u.possiblySensitive === 'boolean');

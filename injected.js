@@ -1,6 +1,6 @@
 // ページ本体(MAINワールド)で動作。2系統でXの内部データを取得して content.js へ渡します。
 //  (1) 公式クライアントが受け取る GraphQL レスポンスの横取り (Response.json/text をフック)
-//  (2) 画面に描画されているツイート/ユーザーの React props の読み取り (Shadowban Scanner と同方式)
+//  (2) 画面に描画されているツイート/ユーザーの React props の読み取り
 (() => {
   if (window.__xdtHook) return;
   window.__xdtHook = true;

@@ -1248,7 +1248,7 @@
     return ratio > XDT.NEG_DEMOTE.ratio ? { ratio, like: c.like, repost: c.repost } : null;
   };
   // 検索Ban / サジェストバン を統合した総合状態(プロフィール・ポスト共通): [state, value, title]
-  // シャドウバンの判定に使う印(X がアカウントに付けているもの)。Shadowban Scanner・Shadowban Checker F と同じ基準。
+  // シャドウバンの判定に使う印(X がアカウントに付けているもの)。
   // もう1つの材料は From検索に出るか(XDT.searchState)。サジェスト・直近のポストのセンシティブ率は使わない
   XDT.shadowMarks = (u) => {
     const r = [];
