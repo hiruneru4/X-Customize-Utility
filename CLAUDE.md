@@ -53,7 +53,7 @@ x.com（旧 Twitter）向けの Chrome / Firefox 拡張機能（Manifest V3）�
 
 ### 新しいUI（2026-12〜）
 - 判定は `XDT.newUi()`（c1）。`<html data-xdt-nu="1">` が付くまで `apply()` は待つ（X が画面の準備（hydration）を終える前に手を加えると、画面が作り直されるため）。
-- `newui.js` が付ける目印: 今のUIと同じ `data-testid`、`data-xdt-post="投稿者/ID"`（article。これが無い article は触らない）、`data-xdt-ui="time|view|postcount|post|side|nav|wrap|notif"`（post = 余白を含むポスト1件の枠。いいね・リポストの縦線はここに引く）、`data-xdt-dt`（日時。`<time>` が無いため）。
+- `newui.js` が付ける目印: 今のUIと同じ `data-testid`、`data-xdt-post="投稿者/ID"`（article。これが無い article は触らない）、`data-xdt-ui="time|view|postcount|post|side|nav|wrap|notif"`（post = 余白を含むポスト1件の枠。いいね・リポストの縦線はここに引く。詳細では一番外側が `display: contents` で大きさが無いので、その内側にする。枠が変わったら古い枠の目印は外す。詳細は返信欄も同じ枠に入るため、`data-xdt-cut` と `--xdt-cut` で線を手前で止める）、`data-xdt-dt`（日時。`<time>` が無いため）。
 - 反映の速さ: `newui.js` → c1 は `CustomEvent('xdt-nu')`（`detail` は JSON 文字列。その場で届く）で知らせ、`XDT.now()` で画面に描かれる前に反映する。待つ（`settled()` の 0.4 秒）のは、ページを開いた直後と、React が引き継ぐ前の状態を見た要素だけ。`look()` / `XDT.schedule()` の間隔は、処理にかかった時間に合わせて自動で空く（固定の待ち時間を足さない）。
 - 引用ポストは `article` の入れ子（`[data-slot="embedded-tweet-frame"]`）。内側の article は投稿ごとの処理から外す。
 - **リポストも `article` の入れ子**: 外枠の article は「○○さんがリポストしました」（`[id$="-social"]`）と本体の article（引用の枠の外。外枠の直下）だけを持つ。外枠には `data-xdt-ui="wrap"` を付け、本体を一覧の1件として `data-testid="tweet"` と `data-xdt-post` を付ける。c2 は `data-testid="tweet"` の付いた article だけを処理する（引用の中の article にも `data-xdt-post` は付く）。

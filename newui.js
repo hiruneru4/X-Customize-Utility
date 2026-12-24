@@ -96,6 +96,25 @@
   }
   const BTN_ACT = '[data-engagement-action="reply"],[data-engagement-action="retweet"],[data-engagement-action="like"],[data-engagement-action="bookmark"],[data-engagement-action="share"]';
   const ACT = { reply: ['reply', 'reply'], retweet: ['retweet', 'unretweet'], like: ['like', 'unlike'], bookmark: ['bookmark', 'removeBookmark'] };
+  // ポストの詳細では、返信欄がポストと同じ枠に入っている。縦線が返信欄の横まで伸びないよう、枠の下から返信欄の上端までの高さを渡す(線は content.css)
+  const cutRow = new WeakMap(); // 枠 → 返信欄の行
+  const measureCut = (w) => {
+    const row = cutRow.get(w);
+    if (!row || !row.isConnected || !w.contains(row)) return;
+    const b = w.getBoundingClientRect(), wide = [row, ...row.querySelectorAll('div,form')].filter((x) => { const r = x.getBoundingClientRect(); return r.height > 0 && r.left <= b.left + 2; });
+    const edge = wide.find((x) => parseFloat(getComputedStyle(x).borderTopWidth) > 0) || wide[0] || row; // 返信欄の上の区切り線
+    const v = Math.max(0, Math.round(b.bottom - edge.getBoundingClientRect().top)) + 'px';
+    if (b.height && w.style.getPropertyValue('--xdt-cut') !== v) w.style.setProperty('--xdt-cut', v);
+  };
+  const cutRo = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((es) => es.forEach((e) => { const w = e.target.closest('[data-xdt-cut]'); if (w) measureCut(w); }));
+  function setCut(w, form, group) {
+    let row = form && group && !form.contains(group) ? form : null;
+    while (row && row.parentElement && row.parentElement !== w && !row.parentElement.contains(group)) row = row.parentElement;
+    if (!row) { if (w.hasAttribute('data-xdt-cut')) { w.removeAttribute('data-xdt-cut'); w.style.removeProperty('--xdt-cut'); cutRow.delete(w); } return; }
+    if (cutRow.get(w) !== row) { cutRow.set(w, row); if (cutRo) cutRo.observe(row); }
+    attr(w, 'data-xdt-cut', '1');
+    measureCut(w);
+  }
   function tagPost(art) {
     if (!settled(art)) return null;
     const up = art.parentElement && art.parentElement.closest('article');
@@ -119,10 +138,14 @@
       tag(art, 'tweet');
       const cell = art.closest('li');
       if (cell) tag(cell, 'cellInnerDiv');
-      // 左の縦線を引く枠 = 余白も含めてポスト1件だけを包む、一番外側の要素
+      // 左の縦線を引く枠 = 余白も含めてポスト1件だけを包む、一番外側の要素。
+      // ポストの詳細・画像を開いた画面では、一番外側が大きさを持たない要素(display: contents)で線が描かれないので、その内側にする
       let w = art.closest('[data-href]') || art;
       while (cell && w.parentElement && w.parentElement !== cell && cell.contains(w.parentElement) && Array.from(w.parentElement.querySelectorAll('article')).every((x) => art.contains(x))) w = w.parentElement;
-      if (w !== art) ui(w, 'post');
+      while (w !== art && getComputedStyle(w).display === 'contents') w = Array.from(w.children).find((x) => x.contains(art));
+      // 枠が変わったとき(あとから返信が同じ行に入ったなど)に、前の枠の目印を残さない(隣のポストまで線が伸びたり、線が2本になったりする)
+      for (let e = art; e && cell && e !== cell; e = e.parentElement) if (e !== w && e.getAttribute('data-xdt-ui') === 'post') { e.removeAttribute('data-xdt-ui'); changed++; }
+      if (w !== art) { ui(w, 'post'); setCut(w, own('form,textarea,[contenteditable="true"]')[0], group); }
     } else { const q = art.closest('[data-slot="embedded-tweet-frame"]'); if (q && up.contains(q)) tag(q, 'quoteTweet'); }
     // 本文
     const body = own('div[dir="auto"][lang]')[0] || (own('[id$="-text"]')[0] || {}).parentElement;

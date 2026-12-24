@@ -395,6 +395,13 @@ html[data-xdt-square="1"] .x-avatar, html[data-xdt-square="1"] .x-avatar * { bor
 [data-xdt-ui="post"]:has(article[data-xdt-mark="both"]) { box-shadow: inset 3px 0 0 #00ba7c, inset 6px 0 0 #f91880; }
 html[data-xdt-star="1"] [data-xdt-ui="post"]:has(article[data-xdt-mark="like"]) { box-shadow: inset 3px 0 0 #ffad1f; }
 html[data-xdt-star="1"] [data-xdt-ui="post"]:has(article[data-xdt-mark="both"]) { box-shadow: inset 3px 0 0 #00ba7c, inset 6px 0 0 #ffad1f; }
+/* ポストの詳細: 返信欄が同じ枠に入っているので、線は返信欄の手前で止める(高さは newui.js の --xdt-cut) */
+[data-xdt-ui="post"][data-xdt-cut]:has(article[data-xdt-mark]) { box-shadow: none !important; background-image: linear-gradient(var(--xdt-l1), var(--xdt-l1)), linear-gradient(var(--xdt-l2), var(--xdt-l2)); background-repeat: no-repeat; background-position: 0 0, 3px 0; background-size: 3px calc(100% - var(--xdt-cut, 0px)); }
+[data-xdt-ui="post"][data-xdt-cut]:has(article[data-xdt-mark="like"]) { --xdt-l1: #f91880; --xdt-l2: transparent; }
+[data-xdt-ui="post"][data-xdt-cut]:has(article[data-xdt-mark="rt"]) { --xdt-l1: #00ba7c; --xdt-l2: transparent; }
+[data-xdt-ui="post"][data-xdt-cut]:has(article[data-xdt-mark="both"]) { --xdt-l1: #00ba7c; --xdt-l2: #f91880; }
+html[data-xdt-star="1"] [data-xdt-ui="post"][data-xdt-cut]:has(article[data-xdt-mark="like"]) { --xdt-l1: #ffad1f; }
+html[data-xdt-star="1"] [data-xdt-ui="post"][data-xdt-cut]:has(article[data-xdt-mark="both"]) { --xdt-l2: #ffad1f; }
 /* ブックマーク数: アイコンと高さの中央をそろえる */
 .xdt-bmrow { display: flex !important; align-items: center; }
 /* コピーボタン: @の行は元から間隔が空いているので、その分を詰める */
