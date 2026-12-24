@@ -7,7 +7,8 @@ import json, os, sys, zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'dist'))
 FILES = ['manifest.json', 'background.js', 'injected.js', 'newui.js', 'i18n.js', 'tips.js', 'c1_core.js', 'c2_ui.js', 'c3_extra.js',
-         'content.css', 'popup.html', 'popup.js', 'popup.css', 'rules.json', 'README.md']
+         'content.css', 'popup.html', 'popup.js', 'popup.css', 'rules.json', 'README.md',
+         'docstore.js', 'docsync.js', 'offscreen.html', 'offscreen.js', 'data.html', 'data.js']
 GECKO_ID = 'x-customize-utility@hiruneru4'
 
 
@@ -25,7 +26,7 @@ def files():
 def firefox_manifest(m):
     m = json.loads(json.dumps(m))
     m['background'] = {'scripts': [m['background']['service_worker']]}
-    m['permissions'] = [p for p in m['permissions'] if p != 'sidePanel']
+    m['permissions'] = [p for p in m['permissions'] if p not in ('sidePanel', 'offscreen')]
     panel = m.pop('side_panel', {}).get('default_path', 'popup.html?dock=1')
     m['sidebar_action'] = {'default_panel': panel, 'default_title': m['name'], 'default_icon': m['icons'], 'open_at_install': False}
     m['browser_specific_settings'] = {'gecko': {'id': GECKO_ID, 'strict_min_version': '128.0'}}

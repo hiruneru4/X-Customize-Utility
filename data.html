@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>設定・記録の保存先 - X Customize Utility</title>
+<link rel="icon" href="icons/48.png">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body class="datapage">
+  <h1>設定・記録の保存先</h1>
+  <p>設定・統計・情報を、ドキュメントの中のフォルダに自動で保存します。拡張機能を入れ直したときは、同じフォルダを選ぶと元に戻ります。</p>
+  <div id="msg" class="dmsg" role="status" hidden></div>
+
+  <section id="cNo" class="dcard" hidden>
+    <p>このブラウザには、拡張機能がフォルダに保存する機能がありません。設定画面の「その他」にある「設定・データを書き出す」「読み込む」を使ってください。</p>
+  </section>
+
+  <section id="cPick" class="dcard" hidden>
+    <h2>1. 保存するフォルダを選ぶ</h2>
+    <ul>
+      <li>初めて使うとき: 開いた画面で「ドキュメント」の中に新しいフォルダ「X Customize Utility」を作り、そのフォルダを選びます。</li>
+      <li>前に保存したことがあるとき: 前と同じフォルダを選びます。設定と記録が元に戻ります。</li>
+    </ul>
+    <p class="uthnote">「ドキュメント」そのものは、ブラウザの決まりで選べません。中に作ったフォルダを選んでください。</p>
+    <div class="upd-b"><button id="bPick" class="btn on" type="button">フォルダを選ぶ</button></div>
+  </section>
+
+  <section id="cAsk" class="dcard" hidden>
+    <h2>このフォルダには、前に保存した設定・記録があります</h2>
+    <p id="askInfo"></p>
+    <div class="upd-b"><button id="bLoad" class="btn on" type="button">フォルダの内容を読み込む</button><button id="bOver" class="btn" type="button">今の設定・記録で上書きする</button><button id="bCancel" class="btn" type="button">やめる</button></div>
+    <p class="uthnote">どちらを選んでも、置き換わる前の内容は、フォルダの中の backup に残します。</p>
+  </section>
+
+  <section id="cAllow" class="dcard" hidden>
+    <h2>2. 次からも保存できるように許可する</h2>
+    <p>「許可する」を押し、出てきた確認で「サイトアクセス時は常に許可」を選んでください。ほかを選ぶと、ブラウザを開き直したときに保存が止まります。</p>
+    <div class="upd-b"><button id="bAllow" class="btn on" type="button">許可する</button></div>
+  </section>
+
+  <section id="cNext" class="dcard" hidden>
+    <h2>2. 次からも保存できるように許可する</h2>
+    <p>今の許可は、この画面を閉じると切れます。「次へ」を押すと、この画面が開き直ります。</p>
+    <div class="upd-b"><button id="bNext" class="btn on" type="button">次へ</button></div>
+  </section>
+
+  <section id="cState" class="dcard" hidden>
+    <h2>保存の状態</h2>
+    <div class="row"><span>フォルダ</span><b id="stDir" data-xdt-raw="1"></b></div>
+    <div class="row"><span>状態</span><b id="stNow"></b></div>
+    <div class="row"><span>最後に保存した日時</span><b id="stAt"></b></div>
+    <div class="upd-b"><button id="bSave" class="btn" type="button">今すぐ保存</button><button id="bOther" class="btn" type="button">別のフォルダを選ぶ</button><button id="bStop" class="btn" type="button">自動保存をやめる</button></div>
+    <label><input type="checkbox" id="cKeys"> 外部AIのAPIキーも保存する</label>
+    <p class="uthnote">オンにすると、APIキーが暗号化されずにファイル(apikeys.json)へ保存されます。フォルダを人に渡したり、クラウドで共有したりするときは注意してください。オフのときは、入れ直した後にAPIキーだけ入力し直します。</p>
+  </section>
+
+  <section id="cBack" class="dcard" hidden>
+    <h2>前の状態に戻す</h2>
+    <div class="row"><select id="bkList" aria-label="戻す内容"></select><button id="bBack" class="btn" type="button">この状態に戻す</button></div>
+    <p class="uthnote">バージョンが変わったときや、内容を置き換えたときに、前の内容を新しい順に5個まで残しています。</p>
+  </section>
+
+  <section class="dcard">
+    <h2>保存されるもの</h2>
+    <ul>
+      <li>settings.json: すべての設定・定型文・高度なミュート・強調・背景画像</li>
+      <li>stats.json: 反応率(ER)とフォロワー・フォローの増減の記録</li>
+      <li>info.json: お気に入り・下書き・削除ロック・判定の記録・IDの対応表など</li>
+    </ul>
+    <p class="uthnote">設定はすぐに、記録は3分ごとにまとめて保存します。この拡張機能が外部に送信することはありません(ドキュメントを OneDrive などと同期している場合は、そのクラウドにも保存されます)。</p>
+  </section>
+  <script src="i18n.js"></script>
+  <script src="docstore.js"></script>
+  <script src="data.js"></script>
+</body>
+</html>

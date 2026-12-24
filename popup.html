@@ -9,6 +9,10 @@
       <button id="pin" class="btn" title="ブラウザの右側にサイドパネルで表示(Xを再読み込みしても残ります)">📌 ピン止め</button>
     </div>
   </header>
+  <div id="docCard" class="upd" hidden>
+    <div class="upd-t" id="docTitle"></div>
+    <div class="upd-b"><button id="docGo" class="btn on" type="button">設定する</button><button id="docHide" class="btn" type="button">閉じる</button></div>
+  </div>
   <div id="upd" class="upd" hidden>
     <div class="upd-t" id="updTitle"></div>
     <div class="upd-b"><button id="updZip" class="btn on" type="button">zipをダウンロード</button><button id="updNotes" class="btn" type="button">変更点を見る</button><button id="updClose" class="btn" type="button">閉じる</button></div>
@@ -208,6 +212,7 @@
   <details open><summary>統計・情報</summary><div class="grp">
     <div class="sub">取得状況</div>
     <div id="diag" class="diag">確認中…</div>
+    <div id="safeWarn" class="diag" style="color:#e0245e" hidden>セーフモードがオンです。シャドウバン判定・メディア一覧など、自動で行う通信が止まっています(下の「その他」でオフにできます)。</div>
     <p class="uthnote">API=Xの内部APIをフックできた回数 / React=ポスト内部データを読めた回数 / ユーザー=取得したユーザー数 / ポスト=取得したポスト数 / エラー=処理中に出た例外の件数。数が増えていれば正常に動いています(エラーが多いときは拡張機能やXのタブを再読み込みしてください)。</p>
     <div class="sub">推移グラフ(アカウントごと・この端末内)</div>
     <div class="xdt-snadd" style="margin:4px 0"><input type="text" id="statNew" placeholder="@ユーザーID を入力して追加"><button id="statAdd" class="btn" type="button">追加</button></div>
@@ -256,6 +261,11 @@
     <div class="sub">設定の初期化</div>
     <button id="resetSettings" class="btn" type="button">設定をすべて初期化</button>
     <p class="uthnote">すべての設定を既定値に戻します(オン/オフ・色・書式など)。定型文・下書き・お気に入り・各記録・APIキーなどの保存データは消えません。押すと確認のため2回押しになります。</p>
+    <div id="docBox" hidden>
+    <div class="sub">ドキュメントへの自動保存</div>
+    <div class="row"><span id="docInfo"></span><button id="docOpen" class="btn" type="button">保存先を設定</button></div>
+    <p class="uthnote">外部AIのAPIキーを除く設定・統計・情報を、選んだフォルダに自動で保存します。拡張機能を別の場所に入れ直したときは、同じフォルダを選ぶと元に戻ります。</p>
+    </div>
     <div class="sub">データのバックアップ(拡張の入れ直し対策)</div>
     <div class="row"><button id="expBtn" class="btn" type="button">設定・データを書き出す</button></div>
     <label class="file">設定・データを読み込む <input id="impFile" type="file" accept=".json,application/json"><span class="filepick"><span class="btn">ファイルを選択</span><span class="fname">選択されていません</span></span></label>
@@ -282,11 +292,12 @@
     <p><b>リーチ指数(スコア 0〜100)</b><br>フォロワー÷フォロー比(40%)と直近ポストの平均ER(60%)からの参考値。センシティブ率や制限シグナルで下がります。Xの実際のスコアではありません。</p>
     <p><b>ER(エンゲージメント率)</b><br>(いいね+リポスト+引用+返信+ブックマーク)÷インプレッション×100。3%以上=高め、1%未満=低め。</p>
     <p><b>ネガティブ減点(2026年12月追加)</b><br>いいね50以上でリポスト÷いいねが7%を超えるポストは、フォロー外へのおすすめでスコアが×0.3になる可能性があります。ポストの「おすすめ」に「減点注意」と表示します。</p>
-    <p><b>シャドウバン</b><br>アカウントの兆候とfrom:検索の結果から推定。自分視点では出てしまうため、Under the Hood の取り込みが有効です。100%正確ではありません。</p>
+    <p><b>シャドウバン</b><br>次のどちらかに当てはまると「疑い」になります。(1) X がアカウントに印（センシティブ判定・プロフィールの警告・段階的な利用制限）を付けている。(2) From検索にポストが出ない（X の検索は一時的に空になることがあるため、時間をあけて2回確かめます）。どちらが理由かは、欄にカーソルを乗せると出ます。まだ確かめ終わっていない間は灰色の「なし」です。100%正確ではありません。</p>
     </div></details>
   </div></details>
   <script src="i18n.js"></script>
 <script src="tips.js"></script>
+  <script src="docstore.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -62,7 +62,8 @@
   // 投稿画面の入力欄(新しいUIは textarea)
   const EDITOR = '[data-testid^="tweetTextarea_"] [contenteditable="true"],textarea[data-testid^="tweetTextarea_"]';
   const edText = (ed) => (!ed ? '' : ed.tagName === 'TEXTAREA' ? ed.value : ed.textContent || '');
-  const getGroup = (a) => { const rb = a.querySelector('[data-testid="reply"]'); return rb && rb.closest('[role="group"]'); };
+  // ボタンの並び(返信できないポストは返信ボタンが無いので、ほかのボタンからも探す)
+  const getGroup = (a) => { const rb = a.querySelector('[data-testid="reply"]') || a.querySelector('[data-testid="like"],[data-testid="unlike"],[data-testid="retweet"],[data-testid="unretweet"]'); return rb && rb.closest('[role="group"]'); };
   // 日時のリンク(新しいUIには <time> が無いので、newui.js の目印で探す)
   const timeLink = (a) => { const n = Array.from(a.querySelectorAll('a[data-xdt-ui="time"]')).find((l) => l.closest('article') === (a.closest('article') || a)); if (n) return n; const t = a.querySelector('a[href*="/status/"] time'); return t && t.closest('a'); };
   const VIEW_SEL = 'a[href$="/analytics"],[data-xdt-ui="view"]';
@@ -110,17 +111,33 @@
   }
   const SENS_JA = { adult_content: '成人向け', graphic_violence: '暴力的', other: 'その他' };
 
-  function tweetSens(rec) {
-    if (!rec) return ['unk', '不明', 'データ未取得(タイムライン読込後に判定されます)'];
+  // X が画面に出している「内容の警告」(新しいUI)。データが届く前や、データに印が無いときの材料にする(ポストのIDごとに覚える。押して表示した後も残す)
+  const domSens = new Map();
+  const SENS_TXT = /警告|センシティブ|成人|暴力|warning|sensitive|adult|violen/i;
+  function noteDomSens(a, id) {
+    if (!XDT.newUi()) return '';
+    const eye = Array.from(a.querySelectorAll('svg[data-icon="icon-eye-off"]')).find((s) => s.closest('article') === a);
+    const t = eye && eye.parentElement && eye.parentElement.querySelector('[dir="auto"]'), s = ((t && t.textContent) || '').trim().slice(0, 80);
+    if (s && SENS_TXT.test(s) && domSens.get(id) !== s) { domSens.set(id, s); if (domSens.size > 3000) domSens.delete(domSens.keys().next().value); }
+    return domSens.get(id) || '';
+  }
+  // メディア付きのポスト(センシティブの印が付くのはメディアのあるポスト)
+  const NU_MEDIA = '[data-testid="tweetPhoto"],[data-testid="videoPlayer"]';
+  const hasMedia = (rec, a) => !!((rec && rec.media && rec.media.length) || (a && Array.from(a.querySelectorAll(NU_MEDIA)).some((m) => m.closest('article') === a)));
+  function tweetSens(rec, dw, md) {
+    if (!rec) return dw ? ['bad', 'あり', 'Xの表示に警告: ' + dw] : ['unk', 'なし', 'データ未取得(タイムライン読込後に判定されます)'];
     const r = [];
     if (rec.sens.flag) r.push(rec.sens.editable === false ? 'ポストにセンシティブ判定(変更不可): 検索から非表示+年齢制限' : 'ポストにセンシティブ判定: 「センシティブな内容を表示しない」設定の人の検索に出ない');
     if (rec.sens.ageGate) r.push('年齢制限(メディアに警告オーバーレイ)');
     if (rec.sens.media && rec.sens.media.length) r.push('メディア警告: ' + rec.sens.media.map((k) => SENS_JA[k] || k).join('/'));
     if (rec.sens.interstitial) r.push('表示制限: ' + rec.sens.interstitial);
     if (rec.sens.limited) r.push('制限アクション: ' + rec.sens.limited);
+    if (dw && !rec.sens.ageGate && !(rec.sens.media && rec.sens.media.length)) r.push('Xの表示に警告: ' + dw);
     if (r.length) return ['bad', 'あり', r.join(' / ')];
     const af = XDT.accountFlags(usersById.get(rec.authorId));
     if (af.length) return ['warn', '投稿者', '投稿自体のフラグはありませんが、' + af.join(' / ')];
+    // 新しいUI: 読み込み元によってはセンシティブの印が入っていない。確かめられていないものを「なし」と出さない(取り寄せて分かり次第反映)
+    if (XDT.newUi() && rec.sens.flag === undefined && md) return ['unk', 'なし', 'このポストのセンシティブの印がまだ届いていません(X に問い合わせて、分かり次第表示します)'];
     return ['ok', 'なし', 'センシティブフラグ・警告なし'];
   }
   function resChip(cls, label, r, infer, act, data, title0) {
@@ -152,7 +169,7 @@
   }
   XDT.fyLeftText = fyLeftText;
   function tweetRecoBase(rec, ctx) {
-    if (!rec) return ['unk', '不明', 'データ未取得'];
+    if (!rec) return ['unk', '—', 'データ未取得'];
     const u = usersById.get(rec.authorId), fol = u && u.following === true, mine = rec.authorId === XDT.myId();
     const m = rec.meta || {}, inj = m.injectionType || '', soc = m.socialText || m.socialType || '';
     const det = m.op ? `取得元: ${m.op}${inj ? ' / ' + inj : ''}${soc ? ' / ' + soc : ''}` : '';
@@ -288,16 +305,20 @@
 
   /* ============================ ポスト下の表示 ============================ */
   const disp = (st, v) => (st === 'ok' ? '正常' : st === 'bad' ? '疑い' : v);
-  // シャドウバン判定(総合): アカウントのフラグ + 検索Ban + サジェストバン
-  function shadowOverall(u, ps, pg) {
-    if (!u || !u.id) return ['unk', '不明', 'アカウントデータ未取得(読み込み後に判定されます)'];
-    const flags = XDT.accountFlags(u), sBad = ps && ps.state === 'bad', gBad = pg && pg.state === 'bad', sOk = ps && ps.state === 'ok';
-    const note = '\n※公開コード(Under the Hood ラベル)に基づく推定で、100%正確ではありません。';
-    if (sBad && gBad) return ['bad', '疑い', '検索Ban・サジェストバンの両方に該当' + (flags.length ? ' / ' + flags.join(' / ') : '') + note];
-    if (sBad) return ['bad', '疑い', 'From検索に出ません(検索Ban)' + (flags.length ? ' / ' + flags.join(' / ') : '') + note];
-    if (flags.length) return [sOk ? 'warn' : 'bad', sOk ? '注意' : '疑い', flags.join(' / ') + (sOk ? '\n(From検索には出ています)' : '') + note];
-    if (gBad) return ['warn', '注意', '検索候補(サジェスト)に出ません(サジェストバン)' + note];
-    return ['ok', 'なし', 'ラベル・フラグ・検索Banは検出されていません' + (sOk ? '' : '(検索系は未確認)') + note];
+  // シャドウバン判定: 次のどちらかなら「疑い」。(1) X がアカウントに付けた印がある(XDT.shadowMarks。Shadowban Scanner などと同じ)
+  // (2) From検索に出ない(XDT.searchState。shadowban.eu などと同じ。時間をあけて2回とも0件のときだけ)
+  // 表示は必ず「なし」か「疑い」。まだ確かめ終わっていないときは灰色の「なし」。4つ目は「押して確認中」(薄く表示する)
+  function shadowOverall(u, ps, pg, name) {
+    const busy = !!(ps && ps.running), marks = XDT.shadowMarks(u), e = XDT.searchState(name) || {}, known = !!(u && u.id && typeof u.possiblySensitive === 'boolean');
+    const L = ['・アカウントの印: ' + (marks.length ? marks.join(' / ') : known ? 'ありません' : 'まだ取得できていません')];
+    L.push('・From検索: ' + (e.s === 'ok' ? '出ています' : e.s === 'bad' ? '出ません(時間をあけて' + e.n + '回確認。検索Banの可能性)'
+      : e.s === 'z1' ? '1回出ませんでした。一時的なこともあるため、1分半ほどあとにもう一度確かめます' : e.s === 'na' ? '決められません(' + e.why + ')'
+        : marks.length ? '印があるため確かめていません(押すと確かめます)' : u && (u.protected || u.blockedBy === true || u.blocking === true || u.muting === true) ? '非公開・ブロック・ミュートのため確かめていません' : S.safeMode ? 'セーフモード中は確認が止まっています' : ps && !busy && ps.detail ? ps.detail : '確認の順番待ちです'));
+    if (pg && pg.state === 'bad') L.push('・検索候補(サジェスト): 出ません(参考)');
+    const note = '\n' + L.join('\n') + '\n※推定のため、100%正確ではありません。';
+    if (marks.length || e.s === 'bad') return ['bad', '疑い', 'シャドウバンの疑いがあります' + note, busy];
+    if (known && e.s === 'ok') return ['ok', 'なし', 'シャドウバンの疑いはありません' + note, busy];
+    return ['unk', 'なし', '今のところ疑いは見つかっていません' + note, busy];
   }
   // ポスト単位の From検索 結果: 個別の確認結果 → 投稿者の from:検索結果(最新20件)に含まれるか、の順
   // 自分との関係: タイムラインでは名前の隣の「時間/日付」の右、ポスト詳細では名前(認証マークがあればその右)
@@ -333,12 +354,12 @@
     const r1 = [], r2 = [];
     // 1行目: センシティブ / シャドウバン / サジェストバン / From検索
     if (S.tweetSensitive) {
-      const [st, v, t] = tweetSens(rec);
+      const [st, v, t] = tweetSens(rec, domSens.get(info.id), hasMedia(rec, a));
       // ログイン中のアカウントのポストでセンシティブ判定ありなら、クリックで異議申し立て画面を開く(申し立てできるのは投稿者本人のみ)
       const ap = S.appealMenu && mine && st === 'bad';
       if (!op || bad(st)) r1.push(ap ? chip('xdt-w1 xdt-appeal', 'センシティブ', st, v + ' 🔞', t + ' / クリックで異議申し立て画面を開きます', 'appeal', { id: info.id, uid: rec.authorId }) : chip('xdt-w1', 'センシティブ', st, v, t));
     }
-    if (S.tweetShadow) { const [st, v, t] = shadowOverall(u, ps, pg); if (!op || bad(st)) r1.push(chip('xdt-w2', 'シャドウバン', st, v, t)); if (XDT.recordShadow && u && u.name && (st === 'bad' || st === 'ok')) XDT.recordShadow(u.name, st === 'bad'); }
+    if (S.tweetShadow) { const [st, v, t, busy] = shadowOverall(u, ps, pg, info.author); if (!op || bad(st)) r1.push(chip('xdt-w2' + (busy ? ' xdt-busy' : ''), 'シャドウバン', st, v, t + '\n(クリックで確認)', 'psrun', { name: info.author })); if (XDT.recordShadow && u && u.name && (st === 'bad' || st === 'ok')) XDT.recordShadow(u.name, st === 'bad'); }
     // 2行目: おすすめ / ER / 反応 / 保存 / 関係
     if (S.tweetRecommend) {
       const [st, v, t] = tweetReco(rec, ctx), fy = fyLeftText(info.id);
@@ -346,7 +367,8 @@
     }
     if (S.erPlace === 'below') {
       const e = erInfo(rec);
-      r2.push(e ? chip('xdt-w6', 'ER', e.er >= 3 ? 'ok' : e.er >= 1 ? 'info' : 'unk', e.er.toFixed(2) + '%', 'クリックで詳細グラフを表示', 'er', { id: info.id }) : chip('xdt-w6', 'ER', 'unk', '—', 'インプレッションが取得できないため算出できません'));
+      const nb = e && rec.counts.bookmark === undefined ? '\n(ブックマーク数が未取得のため含んでいません)' : '';
+      r2.push(e ? chip('xdt-w6', 'ER', e.er >= 3 ? 'ok' : e.er >= 1 ? 'info' : 'unk', e.er.toFixed(2) + '%', 'クリックで詳細グラフを表示' + nb, 'er', { id: info.id }) : chip('xdt-w6', 'ER', 'unk', '—', 'インプレッションが取得できないため算出できません'));
     }
     if (S.reactPlace === 'below') r2.push(chip('xdt-w7', '', 'info', '💬 反応', 'ポストへの反応(リポスト・引用・いいね)', 'react', { id: info.id, author: info.author, mine: mine ? '1' : '0' }));
     if (S.dlPlace === 'below') {
@@ -395,7 +417,8 @@
     if (out) { // 置き場所の枠は横並びではないので、横並びにして高さの中央をそろえる
       bn.style.alignSelf = 'center';
       const row = out.parentElement;
-      if (row && !row.classList.contains('xdt-bmrow') && getComputedStyle(row).display.indexOf('flex') === -1) row.classList.add('xdt-bmrow');
+      // 狭い欄では X がこの枠を隠す(none)。横並びにすると出てきてしまい、並びが詰まる
+      if (row && !row.classList.contains('xdt-bmrow') && !/flex|none/.test(getComputedStyle(row).display)) row.classList.add('xdt-bmrow');
       if (out.nextSibling !== bn) out.after(bn);
     }
     else if (bn.parentElement !== host) host.appendChild(bn);
@@ -415,8 +438,8 @@
   /* ---- インプレッション数: 2026-12 に X がタイムラインから外した表示を、前と同じ位置(いいねの右)に出す ---- */
   const VIEW_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h2v9H4zM9 3h2v18H9zM14 15h2v6h-2zM19 8h2v13h-2z"/></svg>';
   // 「数値を詳細表示」がオフのときは、X と同じように短く書く(1.2万 / 12K)
-  function viewText(n) {
-    if (S.numDetail) return fmt(n);
+  function viewText(n, tight) {
+    if (S.numDetail && !tight) return fmt(n);
     const u = (window.XI18N && window.XI18N.on() ? [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']] : [[1e8, '億'], [1e4, '万']]).find((x) => n >= x[0]);
     if (!u) return fmt(n);
     const x = n / u[0];
@@ -460,7 +483,7 @@
     if (v.className !== cls) v.className = cls;
     if (cell.nextSibling !== v) cell.after(v);
     const w = v.firstElementChild, num = w.lastElementChild, svg = w.firstElementChild;
-    const txt = viewText(n), title = T(`インプレッション ${fmt(n)}`);
+    const txt = viewText(n, XDT.newUi() && !!a.closest('[role="dialog"] li')), title = T(`インプレッション ${fmt(n)}`);
     if (num.textContent !== txt) num.textContent = txt;
     window.XTIP.set(w, title);
     // 色・書体・間隔は、隣の返信ボタンといいね数に合わせる
@@ -500,7 +523,8 @@
     const ours = (el) => lkBlur && el.parentElement === a;
     if (lkBlur) Array.from(a.children).forEach((el) => { if (el.dataset.xdtUnb) { el.style.removeProperty('filter'); el.style.removeProperty('backdrop-filter'); delete el.dataset.xdtUnb; } });
     // ぼかし解除(ぼかしだけを外す)
-    const ov = Array.from(a.querySelectorAll('[role="button"],button')).filter((b) => /^(表示|表示する|もっと見る|View|Show|Show more)$/i.test((b.textContent || '').trim()));
+    // 内容の警告の「表示」ボタン(長文の「さらに表示 / Show more」は除く。押すとポストの詳細が開いてしまう)
+    const ov = Array.from(a.querySelectorAll('[role="button"],button')).filter((b) => /^(表示|表示する|もっと見る|View|Show|Show more)$/i.test((b.textContent || '').trim()) && !b.closest('[data-testid="tweet-text-show-more-link"],[data-testid="tweetText"],.xdt-tbadges'));
     if (S.unblur) {
       const cands = new Set();
       a.querySelectorAll('img,video,[data-testid="tweetPhoto"],[data-testid="videoPlayer"],[data-testid="videoComponent"],[data-testid="previewInterstitial"],[style*="blur"],[style*="background-image"]').forEach((el) => {
@@ -746,6 +770,9 @@
     }
   }
 
+  // メディアのブロックの中にある、画像以外の文字のリンク(タグ付けされた人の名前「○○さん」など)。格子にしても隠さない
+  const MEDIA = '[data-testid="tweetPhoto"],[data-testid="videoPlayer"],[data-testid="videoComponent"]';
+  const mediaNote = (el) => Array.from(el.querySelectorAll('a[href]')).some((l) => !/\/(photo|video)\/\d+/.test(l.getAttribute('href')) && !l.closest(MEDIA + ',.xdt-mgrid') && (l.textContent || '').trim());
   // 複数メディアの横スクロールをやめ、格子状に一括表示(動画・GIFが混ざっていてもサムネイルで並べる)
   function processMediaGrid(a, rec, info) {
     let g = a.querySelector('.xdt-mgrid');
@@ -753,14 +780,15 @@
     const ok = S.mediaGrid && rec && rec.media && rec.media.length >= 2;
     if (!ok) { if (g) g.remove(); if (root) root.classList.remove('xdt-mroot'); return; }
     let mroot = root;
+    if (mroot && mediaNote(mroot)) { mroot.classList.remove('xdt-mroot'); mroot = null; } // 名前の行があとから入ったとき
     if (!mroot) {
-      const pics = Array.from(a.querySelectorAll('[data-testid="tweetPhoto"],[data-testid="videoPlayer"],[data-testid="videoComponent"]')).filter((p) => p.closest('article') === a && !p.closest('[data-testid="quoteTweet"]') && !p.closest('.xdt-mgrid'));
+      const pics = Array.from(a.querySelectorAll(MEDIA)).filter((p) => p.closest('article') === a && !p.closest('[data-testid="quoteTweet"]') && !p.closest('.xdt-mgrid'));
       if (!pics.length) return;
       let e = pics[0];
       while (e && !pics.every((p) => e.contains(p))) e = e.parentElement;
-      // 全メディアを含み、本文やユーザー名は含まない最上位の要素 = メディアのブロック
-      while (e && e.parentElement && e.parentElement !== a && !e.parentElement.querySelector('[data-testid="tweetText"],[data-testid="User-Name"]')) e = e.parentElement;
-      if (!e || e === a) return;
+      // 全メディアを含み、本文・ユーザー名・タグ付けの名前は含まない最上位の要素 = メディアのブロック
+      while (e && e.parentElement && e.parentElement !== a && !e.parentElement.querySelector('[data-testid="tweetText"],[data-testid="User-Name"]') && !mediaNote(e.parentElement)) e = e.parentElement;
+      if (!e || e === a || mediaNote(e)) { if (g) g.remove(); return; } // 分けられないときは、X の表示のままにする
       e.classList.add('xdt-mroot'); mroot = e;
     }
     const sig = rec.media.map((m) => m.url + m.type).join('|');
@@ -854,11 +882,18 @@
   }
   function unblurTiles() {
     if (!S.unblur) return;
-    const pc = document.querySelector('[data-testid="primaryColumn"]');
+    const nu = XDT.newUi();
+    const pc = document.querySelector('[data-testid="primaryColumn"]') || (nu && document.querySelector('main'));
     if (!pc) return;
-    pc.querySelectorAll('a[href*="/photo/"],a[href*="/video/"]').forEach((l) => {
+    // 新しいUIのメディア欄: [role="list"] の中の [role="listitem"] が1枚。リンクは div[role="link"][data-href] と a[href*="/status/"]
+    pc.querySelectorAll('a[href*="/photo/"],a[href*="/video/"]' + (nu ? ',[role="listitem"] [role="link"][data-href*="/status/"],[role="listitem"] a[href*="/status/"]' : '')).forEach((l) => {
       if (l.closest('article')) return;
       const tile = l.closest('li,[role="listitem"]') || l;
+      if (nu && !tile.dataset.xdtUtr) {
+        // 内容の警告の「表示」ボタンがあれば1回だけ押す(X の表示の仕組みで見せる)
+        const rv = Array.from(tile.querySelectorAll('button,[role="button"]')).filter((b) => /^(表示|表示する|View|Show)$/i.test((b.textContent || '').trim()));
+        if (rv.length) { tile.dataset.xdtUtr = '1'; rv.forEach((b) => b.click()); }
+      }
       if (tile.dataset.xdtUt) return;
       let n = 0;
       [tile].concat(Array.from(tile.querySelectorAll('*'))).forEach((el) => {
@@ -1141,8 +1176,8 @@
       mvRender();
     } catch (e) {
       const m = String((e && e.message) || e);
-      msg.textContent = m === 'NO_TEMPLATE' ? 'Xの通信設定を未取得です。プロフィールのメディア欄を一度開いてから、もう一度押してください' + (Object.keys(XDT.templates).filter((k) => /media/i.test(k)).length ? '' : '') : m === 'NO_USER' ? 'プロフィール情報を未取得です。少し待ってから押してください' : '取得できませんでした: ' + m;
-      st.done = m === 'NO_TEMPLATE' || m === 'NO_USER';
+      msg.textContent = m === 'SAFE' || (m === 'NO_TEMPLATE' && S.safeMode) ? 'セーフモード中は取得できません(設定の「その他」でセーフモードをオフにしてください)' : m === 'NO_TEMPLATE' ? 'Xの通信設定を未取得です。プロフィールのメディア欄を一度開いてから、もう一度押してください' : m === 'NO_USER' ? 'プロフィール情報を未取得です。少し待ってから押してください' : '取得できませんでした: ' + m;
+      st.done = m === 'NO_TEMPLATE' || m === 'NO_USER' || m === 'SAFE';
       if (st.done) st.retry = true;
     } finally { st.loading = false; }
     if (!st.done) setTimeout(() => { const g = st.ov; if (mv === st && g.scrollHeight - g.scrollTop - g.clientHeight < 400) mvMore(); }, 120);
@@ -1175,7 +1210,7 @@
       if (!(S.snipEnable || S.draftEnable || S.replyNameEnable)) { if (btn) btn.remove(); return; }
       if (btn && btn.isConnected) return;
       const list = tb.querySelector('[data-truncated-list]'); // 新しいUI: アイコンの並びと「返信できるアカウント」の間
-      const host = tb.querySelector('[data-testid="ScrollSnap-List"]') || tb.firstElementChild || tb;
+      const host = tb.querySelector('[data-testid="ScrollSnap-List"]') || (XDT.newUi() ? tb : tb.firstElementChild) || tb;
       btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'xdt-sn'; btn.title = '書き込み(定型文・下書き・返信相手の名前)'; btn.textContent = '📝';
       if (list) list.after(btn); else host.appendChild(btn);
@@ -1229,6 +1264,8 @@
       const hasClock = /\d{1,2}:\d{2}|\d{1,2}時\d/.test(base);
       if (hasClock) { if (reclock) { const a = absTime(iso); if (a) setNode(n, a); } return; } // ポスト詳細など、時刻表示を書式変更
       if (S.timeFmt !== 'both' && S.timeFmt !== 'exact') return; // 相対表示の追記は timeFmt のときだけ
+      // 画像を開いた画面の右の欄・狭い画面では入りきらず、名前と重なる。元の短い表示のままにする
+      if (XDT.newUi() && S.timeFmt === 'both' && (innerWidth < 500 || el.closest('[role="dialog"] li[data-index]'))) { setNode(n, base); return; }
       const abs = absTime(iso);
       if (abs) setNode(n, S.timeFmt === 'exact' ? abs : `${base} (${abs})`);
     });
@@ -1263,32 +1300,58 @@
     if (S.hlLine) CSS.highlights.set('xdt-hll', new Highlight(...ranges)); else CSS.highlights.delete('xdt-hll');
   }
 
-  /* ---- 読み込み時の自動判定(画面内のポスト投稿者。検索は15分あたり30件まで) ---- */
-  let autoCount = 0, autoReset = Date.now();
+  /* ---- 読み込み時の自動判定(画面の近くのポストの投稿者について、X がアカウントに付けた印を問い合わせる) ---- */
+  let srUrl = '', srAt = 0;
   function autoChecks(a, info) {
-    if (S.safeMode || !S.autoProfileCheck || !S.tweetShadow) return;
+    // 検索の画面に並んでいる人は「検索に出ている」。画面を移った直後は前の画面のポストが残っているので、少し待ってから数える
+    if (location.pathname === '/search') {
+      const url = location.search;
+      if (srUrl !== url) { srUrl = url; srAt = Date.now(); setTimeout(() => XDT.fullApply(), 4500); }
+      else if (Date.now() - srAt > 4000) XDT.searchHit(info.author);
+    } else srUrl = '';
+    if (S.safeMode || !S.autoProfileCheck || !(S.tweetShadow || S.tweetSensitive)) return;
     const r = a.getBoundingClientRect();
-    if (r.bottom < -200 || r.top > innerHeight + 500) return;
-    if (Date.now() - autoReset > 15 * 60e3) { autoCount = 0; autoReset = Date.now(); }
+    const near = r.bottom >= -200 && r.top <= innerHeight + 1500;
+    if (!near) return;
     const au = info.author.toLowerCase();
-    if (!results.has('ps:' + au) && autoCount < 30) { autoCount++; XDT.runSearchBan(info.author, false); }
+    if (S.tweetShadow) XDT.wantSearch(info.author);
+    // 新しいUIのタイムラインには、アカウントのセンシティブ設定などが入っていない。画面の近くの投稿者だけ X に問い合わせる(回数の上限は c1 の AC_MAX)。今までのUIは、データに無いときだけ
+    if (!nuAsked.has(au) && nuAsked.size < (XDT.newUi() ? 200 : 30)) {
+      const u = users.get(au);
+      if (!u || u.possiblySensitive === undefined || (XDT.newUi() && !(Date.now() - u.psAuth < 6 * 60 * 60e3))) { nuAsked.add(au); Promise.resolve(XDT.ensureUser(info.author)).then((r) => { if (r === false) setTimeout(() => nuAsked.delete(au), 15e3); }); } // 一覧や検索のデータの値は確かでないことがあるので、問い合わせで確かめる
+    }
+    // ER の計算に使うブックマーク数がタイムラインに無いときは、ポストを問い合わせて補う(15分に40件まで)
+    const rec = tweets.get(info.id);
+    if (XDT.newUi() && S.erPlace === 'below' && rec && rec.counts && rec.counts.bookmark === undefined && rec.counts.view && XDT.canEnsureTweet() && !nuTw.has(info.id) && nuTw.size < 40) { nuTw.add(info.id); XDT.ensureTweet(info.id); }
+    // センシティブの印が届いていないメディア付きのポストも、ポストを問い合わせて補う(15分に40件まで)
+    else if (XDT.newUi() && S.tweetSensitive && rec && rec.sens.flag === undefined && hasMedia(rec, a) && XDT.canEnsureTweet() && !nuTw.has(info.id) && nuTw.size < 40) { nuTw.add(info.id); XDT.ensureTweet(info.id); }
   }
+  const nuAsked = new Set(), nuTw = new Set();
+  setInterval(() => { nuAsked.clear(); nuTw.clear(); }, 15 * 60e3);
 
   /* ============================ 星 / 非表示ルール ============================ */
   const STAR_O = 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z';
   const STAR_F = 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z';
   const HEART = '2.48-4.001 5.12'; // ハート図形に共通のパス断片(いいねボタン・通知アイコン)
   function processStar() {
-    if (XDT.newUi()) { // 新しいUIのアイコンは <use> なので、星を重ねて元のハートを CSS で隠す
-      document.querySelectorAll('[data-testid="like"] svg:not(.xdt-starp),[data-testid="unlike"] svg:not(.xdt-starp)').forEach((s) => {
-        const old = s.querySelector('.xdt-starp'), d = s.closest('[data-testid]').getAttribute('data-testid') === 'unlike' ? STAR_F : STAR_O;
-        if (!S.starLike || !s.querySelector('use')) { if (old) old.remove(); return; }
+    if (XDT.newUi()) { // 新しいUIのハートは <use> か新しい形の図形なので、星を重ねて元の絵を CSS で隠す(いいねボタンと、通知などのハート)
+      document.querySelectorAll('svg[data-icon^="icon-heart"],svg:has(> use[href^="#icon-heart"]),svg:has(> .xdt-starp)').forEach((s) => {
+        // ボタンの中のハート(画像を開いた画面など、目印の無いいいねボタンも)は、押されているかで塗りを決める。ボタンの外(通知など)は塗った星
+        const old = s.querySelector(':scope > .xdt-starp'), tb = s.closest('[data-testid="like"],[data-testid="unlike"]'), btn = tb || s.closest('button,[role="button"]');
+        const ap = btn && btn.getAttribute('aria-pressed');
+        const liked = !btn || (tb ? tb.getAttribute('data-testid') === 'unlike' : ap ? ap === 'true' : /-fill$/.test(s.getAttribute('data-icon') || ''));
+        const d = liked ? STAR_F : STAR_O;
+        const unColor = () => { if (s.dataset.xdtN) { s.style.removeProperty('color'); delete s.dataset.xdtN; } };
+        if (!S.starLike) { if (old) old.remove(); unColor(); return; }
+        if (btn) unColor();
+        else if (!s.dataset.xdtN) { s.dataset.xdtN = '1'; s.style.setProperty('color', '#ffad1f', 'important'); }
         if (old) { if (old.firstChild.getAttribute('d') !== d) old.firstChild.setAttribute('d', d); return; }
         const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g'), p = document.createElementNS(NS, 'path');
         g.setAttribute('class', 'xdt-starp'); p.setAttribute('d', d); g.appendChild(p); s.appendChild(g);
       });
     }
     document.querySelectorAll('svg path').forEach((p) => {
+      if (p.parentElement && p.parentElement.classList.contains('xdt-starp')) return; // 新しいUIで重ねた星(上で扱う)
       const cur = p.getAttribute('d') || '';
       if (cur !== STAR_O && cur !== STAR_F && cur.indexOf(HEART) === -1) return;
       const btn = p.closest('[data-testid="like"],[data-testid="unlike"]');
@@ -1720,13 +1783,14 @@
   }
 
   function profSens(u) {
-    if (!u || (!u.id && u.unavailable === undefined)) return ['unk', '不明', 'プロフィールデータ未取得'];
+    if (!u || (!u.id && u.unavailable === undefined)) return ['unk', 'なし', 'プロフィールデータ未取得'];
     if (u.unavailable) return ['bad', String(u.unavailable), 'アカウントが利用不可(凍結/停止など)'];
     const af = XDT.accountFlags(u);
     const r = af.slice();
     if (u.withheld && u.withheld.length) r.push('一部の国/地域で非表示: ' + u.withheld.join(','));
     if (u.possiblySensitive === true) return ['bad', 'あり', r.join(' / ')];
     if (r.length) return ['warn', '注意', r.join(' / ')];
+    if (XDT.newUi() && u.possiblySensitive === undefined && !u.interstitial) return ['unk', 'なし', 'アカウントのセンシティブ設定がまだ取得できていません(X に問い合わせて、分かり次第表示します)'];
     return ['ok', 'なし', 'センシティブフラグ・プロフィール警告なし'];
   }
 
@@ -1834,7 +1898,8 @@
     }
     profLostAt = 0;
     const lower = name.toLowerCase();
-    if (!users.get(lower) || !users.get(lower).id) XDT.ensureUser(name);
+    if (!users.get(lower) || !users.get(lower).id || (XDT.newUi() && !users.get(lower).psAuth)) XDT.ensureUser(name, { pri: true });
+    if (S.profShadow) XDT.wantSearch(name);
     document.querySelectorAll('.xdt-from').forEach((n) => n.remove());
     processPostCount(lower);
     processCopyButtons(name);
@@ -1847,7 +1912,6 @@
     const unf = Array.from(document.querySelectorAll('[data-testid="primaryColumn"] [data-testid$="-unfollow"]'))
       .find((b) => !b.closest('[data-testid="UserCell"],article,[data-testid="HoverCard"]'));
     if (unf) unf.classList.toggle('xdt-gone', !!(S.hideUnfollowMutual && u && u.following === true && u.followedBy === true));
-    if (S.autoProfileCheck && S.profShadow && !S.safeMode) XDT.runSearchBan(name, false);
     // 統計は手動で追加したアカウントのみ記録(プロフィールの表示設定ER一覧/増減には依存しない)。
     if (u && XDT.isListed && XDT.isListed(name.toLowerCase())) {
       XDT.trackFollowers(name, u);
@@ -1860,7 +1924,7 @@
     const op = S.onlyProblem, ps = results.get('ps:' + lower), pg = results.get('pg:' + lower);
     const r1 = [], r2 = [];
     if (S.profSensitive) { const [st, v, t] = profSens(u); if (!op || bad(st)) r1.push(chip('xdt-w1', 'センシティブ', st, st === 'bad' ? v + ' 🔞' : v, t)); }
-    if (S.profShadow) { const [st, v, t] = shadowOverall(u, ps, pg); if (!op || bad(st)) r1.push(chip('xdt-w2', 'シャドウバン', st, v, t)); if (XDT.recordShadow && (st === 'bad' || st === 'ok')) XDT.recordShadow(name, st === 'bad'); }
+    if (S.profShadow) { const [st, v, t, busy] = shadowOverall(u, ps, pg, name); if (!op || bad(st)) r1.push(chip('xdt-w2' + (busy ? ' xdt-busy' : ''), 'シャドウバン', st, v, t + '\n(クリックで確認)', 'psrun', { name })); if (XDT.recordShadow && (st === 'bad' || st === 'ok')) XDT.recordShadow(name, st === 'bad'); }
     // 並び順: スコア → ER一覧 → 増減 → From検索 → メディア
     if (S.acctScore) { const m = acctMetrics(name); r2.push(chip('xdt-w6', 'スコア', 'info', m && m.total != null ? String(m.total) : '—', m && m.total == null ? '「ポスト」タブを開くと計算されます' : 'クリックでアカウントのリーチ指標グラフを表示', 'ascore', { name })); }
     if (S.erList) r2.push(chip('xdt-w7', '', 'info', '📈 ER一覧', '読み込み済みポストのエンゲージメント率の一覧とCSV書き出し', 'erlist', { name }));
@@ -2329,6 +2393,7 @@
     switch (d.act) {
       case 'mdl': doDownload(d.id, d.author, b.closest('article')); break;
       case 'appeal': openAppeal(d.id, d.uid); break;
+      case 'psrun': if (d.name) XDT.runSearchBan(d.name); break;
       case 'react': showReactPop(b.getBoundingClientRect(), d.author, d.id, d.mine === '1'); break;
       case 'er': showErPop(b.getBoundingClientRect(), tweets.get(d.id)); break;
       case 'ascore': showAcctPop(b.getBoundingClientRect(), d.name); break;
@@ -2651,7 +2716,8 @@
     sqLast = 0;
     apply();
   };
-  const hasNew = (n) => n.nodeType === 1 && !/(^|\s)xdt-/.test(n.getAttribute('class') || '') && ((n.parentElement && n.parentElement.closest('#layers,[data-base-ui-portal]')) || n.id === 'layers' || n.hasAttribute('data-base-ui-portal') || n.tagName === 'ARTICLE' || (n.matches && n.matches('[data-testid="cellInnerDiv"]')) || (n.querySelector && n.querySelector('article,[data-testid="cellInnerDiv"]')));
+  // 左右のサイドバー(新しいUI)も、描き直されたらその場で反映する(隠した項目が一瞬見えたり、足した項目が遅れて出たりしないように)
+  const hasNew = (n) => n.nodeType === 1 && !/(^|\s)xdt-/.test(n.getAttribute('class') || '') && ((n.parentElement && n.parentElement.closest('#layers,[data-base-ui-portal]')) || (XDT.newUi() && n.parentElement && n.parentElement.closest('[data-xdt-ui="side"],[data-testid="sidebarColumn"]')) || n.id === 'layers' || n.hasAttribute('data-base-ui-portal') || n.tagName === 'ARTICLE' || (n.matches && n.matches('[data-testid="cellInnerDiv"]')) || (n.querySelector && n.querySelector('article,[data-testid="cellInnerDiv"]')));
   const mo = new MutationObserver((recs) => {
     for (const r of recs) for (const n of r.addedNodes) if (hasNew(n)) { XDT.now(); return; }
     XDT.schedule();
@@ -2665,42 +2731,60 @@
     const t = performance.now();
     try { applyAll(); } finally { lastEnd = performance.now(); gap = Math.min(400, Math.max(70, (lastEnd - t) * 4)); }
   }
+  // 新しいUI: X がまだ引き継いでいない部分(newui.js が data-xdt-wait を付ける)は、探しても見つからないことにする。
+  // 中に要素を足すと X がその部分を作り直すため。この書き換えは拡張機能の中だけのもので、ページ側には影響しない
+  function hideWaiting() {
+    if (!XDT.newUi() || !document.querySelector('[data-xdt-wait]')) return () => {};
+    const undo = [Document.prototype, Element.prototype].map((P) => {
+      const all = P.querySelectorAll, one = P.querySelector, ok = (e) => !e.closest('[data-xdt-wait]');
+      P.querySelectorAll = function (s) { return Array.from(all.call(this, s)).filter(ok); };
+      P.querySelector = function (s) { const e = one.call(this, s); return !e || ok(e) ? e : Array.from(all.call(this, s)).find(ok) || null; };
+      return () => { P.querySelectorAll = all; P.querySelector = one; };
+    });
+    return () => undo.forEach((f) => f());
+  }
   function applyAll() {
     if (!XDT.ready || !document.body) return;
     if (XDT.nuWait()) { processDataset(); return; }
     mo.disconnect();
+    let showWaiting = () => {};
     const run = (f, name) => { try { f(); } catch (e) { stats.err++; stats.lastErr = (name || f.name || '処理') + ': ' + String((e && e.message) || e); } };
     try {
       for (const n of touched) if (!n.isConnected) touched.delete(n);
       run(processDataset);
       run(processStyleVars);
+      run(processHides); // クラスを付けて隠すだけなので、引き継ぎ前の部分にも先に効かせる(左メニューの項目がちらつかないように)
+      showWaiting = hideWaiting();
       run(checkHov);
       run(processBirthday);
       run(processFollowLinks);
-      run(processHides);
       let ctx = { home: null };
       run(() => { ctx = { home: homeState() }; }, 'homeState');
       run(() => {
         document.querySelectorAll('article').forEach((a) => {
           try {
-            // 新しいUI: 準備ができていないポストと、引用の中のポスト(article が入れ子になっている)は触らない
-            if (XDT.newUi() && (!a.dataset.xdtPost || a.parentElement.closest('article'))) return;
+            // 新しいUI: 準備ができていないポストと、引用の中のポストは触らない(一覧の1件には newui.js が data-testid="tweet" を付ける。リポストは外枠ではなく中の本体に付く)
+            if (XDT.newUi() && (!a.dataset.xdtPost || a.getAttribute('data-testid') !== 'tweet')) return;
             const info = articleInfo(a);
             if (!info) return;
             const rec = tweets.get(info.id);
-            if (S.numDetail) applyMetrics(a, rec);
+            // 1つの処理が失敗しても、ほかの処理(判定の自動確認など)は続ける
+            const each = (f, n) => { try { f(); } catch (e) { stats.err++; stats.lastErr = n + ': ' + String((e && e.message) || e); } };
+            if (a.getAttribute('data-testid') !== 'notification') each(() => autoChecks(a, info), '自動判定'); // 通知の行(いいね・リポストされた知らせ)はポストではない
+            if (S.numDetail) each(() => applyMetrics(a, rec), '数値');
             // 判定結果・データ・設定が変わっていない投稿はチップの再計算を省く(高速化)
-            const u = rec && usersById.get(rec.authorId);
-            const key = `${XDT.ver}|${XDT.rver}|${rec ? rec.ts : 0}|${u ? u.ts : 0}|${ctx.home}|${S.tweetRecommend ? fyLeftText(info.id) : ''}`;
-            if (a.dataset.xdtK !== key || !a.querySelector('.xdt-tbadges')) { renderTweetBadges(a, info, rec, ctx); a.dataset.xdtK = key; }
-            processActionExtras(a, rec, info);
-            processViewCount(a, rec, info);
-            processRelInline(a, rec, info);
-            processLockData(a, rec);
-            processDecor(a, rec, info);
-            processMediaGrid(a, rec, info);
-            processExpand(a, rec);
-            autoChecks(a, info);
+            each(() => {
+              const u = (rec && usersById.get(rec.authorId)) || users.get(info.author.toLowerCase()), dw = noteDomSens(a, info.id), se = XDT.searchState(info.author);
+              const key = `${XDT.ver}|${XDT.rver}|${rec ? rec.ts : 0}|${u ? u.ts + '/' + (u.psAuth || 0) : 0}|${se ? se.s + (se.n || '') + se.ts : ''}|${ctx.home}|${S.tweetRecommend ? fyLeftText(info.id) : ''}|${dw}`;
+              if (a.dataset.xdtK !== key || !a.querySelector('.xdt-tbadges')) { renderTweetBadges(a, info, rec, ctx); a.dataset.xdtK = key; }
+            }, '判定');
+            each(() => processActionExtras(a, rec, info), 'ボタン');
+            each(() => processViewCount(a, rec, info), 'インプレッション');
+            each(() => processRelInline(a, rec, info), '関係');
+            each(() => processLockData(a, rec), '削除ロック');
+            each(() => processDecor(a, rec, info), '表示');
+            each(() => processMediaGrid(a, rec, info), 'メディア');
+            each(() => processExpand(a, rec), '展開');
           } catch (e) { stats.err++; stats.lastErr = '投稿: ' + String((e && e.message) || e); }
         });
       }, '投稿一覧');
@@ -2709,7 +2793,7 @@
       run(processBlurInactive);
       [processNotifPrivacy, processProfile, processMoreMenu, processLeftExtras, processHideFooter, unblurTiles, unblurLayers, processSnippets, processAgeLocal, processBirthdaySelf, processHqMedia, processExtraHides, processGrokButtons, processTwitter, processAutoBlock, processDelLockHide, processFavStar, processStar, processSquareAvatars, processLocks, processRelEverywhere, processTimes, processHighlight, processMenus, processCompose, processTasks].forEach((f) => run(f));
       (XDT.extras || []).forEach((f) => run(f));
-    } finally { observe(); }
+    } finally { showWaiting(); observe(); }
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

@@ -194,6 +194,7 @@
     const views = t.ext_views ? num(t.ext_views.count) : (t.views ? num(t.views.count) : undefined);
     return {
       id: t.id_str || t.rest_id, user: slimUser(t.user), rt: !!t.retweeted_status,
+      rtOf: t.retweeted_status ? (t.retweeted_status.id_str || t.retweeted_status.rest_id) : undefined,
       counts: { reply: num(t.reply_count), repost: num(t.retweet_count), quote: num(t.quote_count), like: num(t.favorite_count), bookmark: num(t.bookmark_count), view: views },
       possibly_sensitive: t.possibly_sensitive, editable: t.possibly_sensitive_editable,
       ageGate: !!(t.mediaVisibilityResults && t.mediaVisibilityResults.blurred_image_interstitial),

@@ -31,7 +31,10 @@
   };
   // 新しいUIで、X が画面の準備を終えるまで待つ(途中で手を加えると X が画面を作り直してしまう)
   XDT.nuWait = () => XDT.newUi() && document.documentElement.getAttribute('data-xdt-nu') !== '1';
-  const lset = (o, cb) => { try { if (CTX()) chrome.storage.local.set(o, cb); } catch (e) {} };
+  // 設定画面でデータを読み込み直した後は、開いたままのページが持つ古い記録で上書きしない(ページを再読み込みするまで)
+  let frozen = false;
+  try { chrome.runtime.onMessage.addListener((m) => { if (m && m.type === 'xdtFreeze') frozen = true; }); } catch (e) {}
+  const lset = (o, cb) => { try { if (CTX() && !frozen) chrome.storage.local.set(o, cb); } catch (e) {} };
   XDT.lset = lset;
 
   /* ============================ 設定 ============================ */
@@ -73,9 +76,12 @@
   const S = (XDT.S = Object.assign({}, DEFAULTS));
   XDT.DEFAULTS = DEFAULTS;
   if (!isHelper && window === window.top) {
+    // X の画面が15秒たっても読み込み中のままなら、拡張が邪魔をしている可能性があるのでセーフモードにする(今までのUIだけ。
+    // 新しいUIには読み込み中の画面(#placeholder)の仕組みが無く、誤って働いてセーフモードのままになっていた)
     setTimeout(() => {
-      if (document.getElementById('placeholder') && !sessionStorage.getItem('xdtWd')) {
+      if (document.getElementById('react-root') && !XDT.newUi() && document.getElementById('placeholder') && !sessionStorage.getItem('xdtWd')) {
         sessionStorage.setItem('xdtWd', '1');
+        try { chrome.storage.local.set({ safeAuto: Date.now() }); } catch (e) {}
         chrome.storage.sync.set({ safeMode: true }, () => location.reload());
       }
     }, 15000);
@@ -197,11 +203,25 @@
 
   /* ============================ ストア ============================ */
   const users = (XDT.users = new Map()), usersById = (XDT.usersById = new Map()), tweets = (XDT.tweets = new Map());
-  const results = (XDT.results = new Map()), searchSeen = new Map(), templates = (XDT.templates = {});
+  const results = (XDT.results = new Map()), templates = (XDT.templates = {});
   XDT.rver = 0; XDT.ver = 0;
   { const _set = results.set.bind(results); results.set = (k, v) => { XDT.rver++; return _set(k, v); }; } // 判定結果が変わった時だけ再描画するための版番号
-  const lastFrom = new Map();
   const stats = (XDT.stats = { api: 0, react: 0, err: 0, lastErr: '' });
+  // 新しいUI: 再読み込みしても判定が「なし」や「不明」に戻らないよう、分かったセンシティブの印を、このタブを開いている間だけ覚えておく
+  // (sessionStorage。タブを閉じると消える。ポスト3000件・アカウント1000件まで)
+  const keep = (() => {
+    let o = { v: 4, t: {}, u: {} }, dirty = false;
+    if (isHelper) return { o, touch() {} };
+    try { const v = JSON.parse(sessionStorage.getItem('xdtKeep') || 'null'); if (v && v.v === 4 && v.t && v.u) o = v; else if (v && v.t) o.t = v.t; } catch (e) {} // v: 前の版で覚えたアカウントの印は誤りがあるので捨てる
+    const cap = (m, n) => { const k = Object.keys(m); if (k.length > n) k.slice(0, k.length - n).forEach((x) => delete m[x]); };
+    safeInterval(() => {
+      if (!dirty) return;
+      dirty = false;
+      cap(o.t, 3000); cap(o.u, 1000);
+      try { sessionStorage.setItem('xdtKeep', JSON.stringify(o)); } catch (e) {}
+    }, 2000);
+    return { o, touch() { dirty = true; } };
+  })();
   let bearer = null;
   const num = (x) => { const n = Number(x); return x === undefined || x === null || x === '' || isNaN(n) ? undefined : n; };
   const sleep = (XDT.sleep = (ms) => new Promise((r) => setTimeout(r, ms)));
@@ -224,12 +244,26 @@
   XDT.snowTime = (id) =>Number((BigInt(id) >> 22n) + 1288834974657n);
   const isHomeOp = (op) => op === 'HomeTimeline' || op === 'HomeLatestTimeline';
 
+  const AC_TTL = 6 * 60 * 60e3; // アカウントの印を使い回す時間
+  let ingestAuth = false; // アカウントの問い合わせ(UserByScreenName)の結果を取り込み中
   function upsertUser(f) {
     if (!f || !f.name) return;
     const key = f.name.toLowerCase();
     const prev = users.get(key) || {};
     delete prev.unavailable;
-    for (const k in f) if (f[k] !== undefined && f[k] !== null) prev[k] = f[k];
+    // 新しいUI: アカウントのセンシティブ設定は、アカウントの問い合わせで分かった値を優先する(一覧や検索のデータで「なし」に戻さない。30分まで)
+    const lockPs = !ingestAuth && prev.psAuth && Date.now() - prev.psAuth < 30 * 60e3;
+    for (const k in f) if (f[k] !== undefined && f[k] !== null && !(lockPs && (k === 'possiblySensitive' || k === 'interstitial'))) prev[k] = f[k];
+    if (XDT.newUi()) {
+      // 新しいUIのタイムラインのデータには、アカウントのセンシティブ設定が入っていないことがある。前に分かった値で補う
+      const ku = keep.o.u[key];
+      if (ku && ku.a && !prev.psAuth && Date.now() - ku.a < AC_TTL) { prev.psAuth = ku.a; if (ku.p !== undefined) prev.possiblySensitive = ku.p; if (ku.i) prev.interstitial = ku.i; } // 再読み込みの前に問い合わせで分かった値
+      else if (ku) { if (prev.possiblySensitive === undefined && ku.p !== undefined) prev.possiblySensitive = ku.p; if (!prev.interstitial && ku.i) prev.interstitial = ku.i; }
+      if (typeof prev.possiblySensitive === 'boolean' || prev.interstitial) {
+        const v = { p: typeof prev.possiblySensitive === 'boolean' ? prev.possiblySensitive : undefined, i: prev.interstitial || undefined, a: prev.psAuth || undefined };
+        if (JSON.stringify(ku || {}) !== JSON.stringify(v)) { keep.o.u[key] = v; keep.touch(); }
+      }
+    }
     prev.ts = Date.now();
     users.set(key, prev);
     if (prev.id) { usersById.set(prev.id, prev); if (XDT.noteId) XDT.noteId(prev.name, prev.id); }
@@ -324,6 +358,15 @@
     for (const k in (f.counts || {})) if (typeof f.counts[k] === 'number' && !isNaN(f.counts[k])) rec.counts[k] = f.counts[k];
     rec.sens = Object.assign({ media: [] }, prev.sens);
     for (const k in (f.sens || {})) if (f.sens[k] !== undefined) rec.sens[k] = f.sens[k];
+    if (XDT.newUi()) {
+      // 再読み込みの後に届いたデータに印が無いときは、前に分かった印で補う(「あり」が「なし」に戻らないように)
+      const kt = keep.o.t[f.id], hasM = !!(rec.sens.media && rec.sens.media.length);
+      if (kt) { if (rec.sens.flag === undefined && kt.f !== undefined) rec.sens.flag = kt.f; if (!hasM && kt.m) rec.sens.media = kt.m.slice(); if (!rec.sens.ageGate && kt.g) rec.sens.ageGate = true; }
+      if (typeof rec.sens.flag === 'boolean' || (rec.sens.media && rec.sens.media.length) || rec.sens.ageGate) {
+        const v = { f: typeof rec.sens.flag === 'boolean' ? rec.sens.flag : undefined, m: rec.sens.media && rec.sens.media.length ? rec.sens.media.slice() : undefined, g: rec.sens.ageGate ? 1 : undefined };
+        if (JSON.stringify(kt || {}) !== JSON.stringify(v)) { keep.o.t[f.id] = v; keep.touch(); }
+      }
+    }
     if (f.media && f.media.length) rec.media = f.media;
     if (f.createdAt) rec.createdAt = f.createdAt;
     if (f.edit) rec.edit = f.edit;
@@ -359,6 +402,7 @@
     try {
       const d = JSON.parse(e.detail);
       if (d.type === 'relay') { stats.react++; onRelay(d); }
+      else if (d.type === 'ops') { if (XDT.noteOps) XDT.noteOps(d.ops); return; }
       (XDT.now || XDT.schedule)();
     } catch (err) { stats.err++; stats.lastErr = String(err && err.message || err); }
   });
@@ -378,7 +422,13 @@
       const q = qs.get('q') || '', m = q.match(/from:@?(\w+)/i);
       if (m && own.some((t) => isBy(t, m[1]))) {
         helperSent = true;
-        window.parent.postMessage({ __xdtHelper: 1, rawQuery: q, ids: own.map((t) => t.id), authors: own.map(authorOf).filter(Boolean), tpl: null }, location.origin);
+        // 親が検索の番号を覚えられるように、番号が拾えるまで少し待ってから返す(ポストの方が先に届く。番号が無いと、親は毎回この画面を開くことになる)
+        const t0 = Date.now();
+        const send = () => {
+          if (!nuOps.SearchByRawQuery && Date.now() - t0 < 5000) return setTimeout(send, 150);
+          window.parent.postMessage({ __xdtHelper: 1, rawQuery: q, ids: own.map((t) => t.id), authors: own.map(authorOf).filter(Boolean), tpl: null, ops: nuOps.SearchByRawQuery ? { SearchByRawQuery: nuOps.SearchByRawQuery } : null }, location.origin);
+        };
+        send();
       }
     }
     trim();
@@ -390,11 +440,11 @@
       if (!t || !t.id) return;
       reactUser(t.user);
       upsertTweet({
-        id: t.id, authorId: t.user && t.user.id, authorName: t.user && t.user.screen_name, rt: t.rt, counts: t.counts,
-        sens: {
-          flag: t.possibly_sensitive === true, editable: t.editable, ageGate: t.ageGate,
-          media: (t.media || []).flatMap((m) => (m.warn ? ['adult_content', 'graphic_violence', 'other'].filter((k) => m.warn[k]) : [])),
-        },
+        id: t.id, authorId: t.user && t.user.id, authorName: t.user && t.user.screen_name, rt: t.rt, rtOf: t.rtOf ? String(t.rtOf) : undefined, counts: t.counts,
+        sens: (() => {
+          const w = (t.media || []).flatMap((m) => (m.warn ? ['adult_content', 'graphic_violence', 'other'].filter((k) => m.warn[k]) : []));
+          return { flag: typeof t.possibly_sensitive === 'boolean' ? t.possibly_sensitive : undefined, editable: t.editable, ageGate: t.ageGate ? true : undefined, media: w.length ? w : undefined };
+        })(),
         media: (t.media || []).map((m) => ({ type: m.type, url: m.url, variants: m.variants })),
       });
     });
@@ -483,7 +533,7 @@
     const m = q.match(/^from:@?(\w+)$/i);
     if (!m) return;
     const found = arr.filter((t) => isBy(t, m[1])).length;
-    if (found > 0 || (v.product || 'Top') === 'Latest') searchSeen.set(m[1].toLowerCase(), { ts: Date.now(), found, total: arr.length });
+    if (found > 0) XDT.searchHit(m[1]);
   }
 
   function walk(o, ctx, d) {
@@ -565,10 +615,11 @@
       authorId: (au && au.rest_id) || l.user_id_str,
       authorName: au && ((au.core && au.core.screen_name) || (au.legacy && au.legacy.screen_name)),
       counts: { reply: num(l.reply_count), repost: num(l.retweet_count), quote: num(l.quote_count), like: num(l.favorite_count), bookmark: num(l.bookmark_count), view: o.views ? num(o.views.count) : undefined },
+      // 印が入っていない(項目そのものが無い)データでは上書きしない(読み込み元によって項目が欠けることがあり、「あり」が「なし」に戻ってしまうため)
       sens: {
-        flag: l.possibly_sensitive === true, editable: l.possibly_sensitive_editable,
-        ageGate: !!(o.mediaVisibilityResults && o.mediaVisibilityResults.blurred_image_interstitial),
-        media: Array.from(new Set(warn)), interstitial, limited,
+        flag: typeof l.possibly_sensitive === 'boolean' ? l.possibly_sensitive : undefined, editable: l.possibly_sensitive_editable,
+        ageGate: o.mediaVisibilityResults && o.mediaVisibilityResults.blurred_image_interstitial ? true : undefined,
+        media: warn.length ? Array.from(new Set(warn)) : undefined, interstitial, limited,
       },
       media, meta: ctx.meta || undefined,
       createdAt: l.created_at,
@@ -617,7 +668,7 @@
   }
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('TIMEOUT')), ms))]);
   XDT.pauseUntil = 0;
-  const reqLog = [];
+  const reqLog = [], nuReq = {};
   const tfetch = (url, opt, ms) => {
     if (S.safeMode) return Promise.reject(new Error('SAFE'));
     const now = Date.now();
@@ -648,23 +699,182 @@
     }
     throw new Error('RETRY');
   }
+  /* ---------------- 新しいUI: X の問い合わせ ---------------- */
+  // 新しいUIは問い合わせを「番号(id)+名前」で送り、昔の形(queryId + features)は使えない。
+  // newui.js が画面の使っている番号を知らせ(ops)、頼むと X 自身の通信の仕組みで送って、結果を GraphQL と同じ形で返す。
+  const nuOps = (XDT.nuOps = {});
+  let nuLoaded = null, nuSaveT = 0, nuScanned = false, nuRid = 0, nuLearnP = null, nuLearnAt = 0;
+  const nuStale = new Set(); // X が新しくなる前に覚えた番号(まだ使えることが多い。失敗したら捨てる)
+  const nuBuild = () => Array.from(document.querySelectorAll('script[src*="/x-web/"]')).map((s) => s.src).find((u) => /entry-client/.test(u)) || '';
+  const nuLoad = () => nuLoaded || (nuLoaded = new Promise((res) => {
+    try { chrome.storage.local.get('nuOps', (o) => { const v = o && o.nuOps, b = nuBuild(); if (v && v.ops) Object.keys(v.ops).forEach((k) => { if (!nuOps[k] && v.ops[k] && v.ops[k].id) { nuOps[k] = v.ops[k]; if (!b || v.build !== b) nuStale.add(k); } }); res(); }); } catch (e) { res(); }
+  }));
+  XDT.noteOps = (ops) => {
+    let ch = false;
+    Object.keys(ops || {}).forEach((k) => { const o = ops[k]; if (o && o.id && (!nuOps[k] || nuOps[k].id !== o.id || nuStale.has(k))) { nuOps[k] = { id: String(o.id), pv: (o.pv || []).slice(0, 40) }; nuStale.delete(k); ch = true; } });
+    if (isHelper) {
+      // 内部の検索確認(新しいUI): 検索画面の番号が分かったら、その場で同じ検索を問い合わせて結果を返す(0件でも返せる)
+      if (nuOps.SearchByRawQuery && !helperSent && /^\/search/.test(location.pathname)) {
+        helperSent = true;
+        const q = qs.get('q') || '';
+        XDT.nuQuery('SearchByRawQuery', { rawQuery: q, count: 20, querySource: 'typed_query', product: 'Latest', withMediaGridTweet: false }).then((r) => {
+          if (r.keys.indexOf('search_by_raw_query') === -1) throw new Error('SHAPE');
+          const hit = r.arr.filter((t) => r.tops.has(String(t.id)));
+          window.parent.postMessage({ __xdtHelper: 1, rawQuery: q, ids: hit.map((t) => t.id), authors: hit.map(authorOf).filter(Boolean), tpl: null, ops: { SearchByRawQuery: nuOps.SearchByRawQuery } }, location.origin);
+        }).catch(() => { helperSent = false; });
+      }
+      return;
+    }
+    if (!ch) return;
+    clearTimeout(nuSaveT);
+    nuSaveT = setTimeout(() => { const b = nuBuild(); if (b) try { chrome.storage.local.set({ nuOps: { build: b, ops: nuOps } }); } catch (e) {} }, 3000); // X が新しくなったら(entry の名前が変わる)使わない
+  };
+  // 画面がまだ使っていない問い合わせ(アカウントの情報など)は、いつも読み込まれている部品(startup)の中から番号を探す
+  async function nuScan() {
+    if (nuScanned) return;
+    nuScanned = true;
+    const urls = Array.from(new Set(Array.from(document.querySelectorAll('script[src*="/x-web/"],link[rel="modulepreload"][href*="/x-web/"]')).map((s) => s.src || s.href)
+      .concat(performance.getEntriesByType('resource').map((r) => r.name)))).filter((u) => /^https:\/\/abs\.twimg\.com\/.*\/startup-[\w-]+\.js$/.test(u) && !/vendor/.test(u));
+    const re = /params:\{id:`([\w-]+)`,metadata:\{[^{}]*\},name:`(\w+)`,operationKind:`query`,text:null(?:,providedVariables:\{([^{}]*)\})?/g;
+    for (const u of urls.slice(0, 3)) {
+      const r = await bg({ type: 'fetchText', url: u });
+      if (!r || !r.ok) continue;
+      const ops = {};
+      let m;
+      while ((m = re.exec(r.text))) ops[m[2]] = { id: m[1], pv: (m[3] || '').split(',').map((x) => x.split(':')[0].trim()).filter(Boolean) };
+      XDT.noteOps(ops);
+    }
+  }
+  // X の回数制限(新しいUI)。制限は問い合わせの種類ごとなので、止めるのも種類ごと。5分たったら1件だけ試し、通ったら再開する。
+  // アカウントの問い合わせは X のプロフィール画面も使うので、使う人の分を残すため、自動では15分に AC_MAX 件までにする(数は全部のタブの合計)
+  const SEARCH = 'SearchByRawQuery', AC_MAX = 60, nuPause = {};
+  let sbLog = [], scLog = []; // scLog: 自動の From検索をした時刻(全部のタブの合計)
+  const sbKey = (key) => (XDT.myId() || '') + ':' + key;
+  const sbPut = (o) => { if (CTX()) bg(Object.assign({ type: 'sbPut' }, o)); };
+  const sbGet = async () => {
+    const d = await Promise.race([bg({ type: 'sbGet' }), sleep(1500)]);
+    if (!d || !d.p) return null;
+    Object.keys(d.p).forEach((k) => { if (d.p[k] > (nuPause[k] || 0)) nuPause[k] = d.p[k]; });
+    sbLog = d.q || [];
+    scLog = d.s || [];
+    const pre = sbKey('sc:');
+    Object.keys(d.r).forEach((k) => { if (k.indexOf(pre) !== 0) return; const n = k.slice(pre.length), c = sc.get(n); if (!c || c.ts < d.r[k].ts) sc.set(n, d.r[k]); });
+    return d;
+  };
+  const sbNote = () => { sbLog.push(Date.now()); sbPut({ q: [Date.now()] }); };
+  const sbLeft = () => { const now = Date.now(); sbLog = sbLog.filter((t) => now - t < 15 * 60e3); return AC_MAX - sbLog.length; };
+  const sc = new Map(); // From検索に出るか: 名前 → { s: 'ok'出る / 'z1'1回出なかった / 'bad'時間をあけて2回以上出なかった / 'na'決められない, ts, due 次に確かめる時刻, z 最初に出なかった時刻, n 出なかった回数, why }
+  const nuWait = new Map(), nuKnown = new Set(); // nuKnown: アカウントの問い合わせが済んだ人(ブロックなどの関係まで分かっている)
+  document.addEventListener('xdt-nu-a', (e) => { try { const d = JSON.parse(e.detail), w = nuWait.get(d.rid); if (w) { nuWait.delete(d.rid); w(d); } } catch (err) {} });
+  XDT.nuQuery = async (name, vars) => {
+    if (S.safeMode) throw new Error('SAFE');
+    await nuLoad();
+    if (!nuOps[name]) await nuScan();
+    const op = nuOps[name];
+    if (!op) throw new Error('NO_TEMPLATE');
+    const now = Date.now();
+    if (now < (nuPause[name] || 0)) throw new Error('PAUSED');
+    // 1分の上限は種類ごとに数える(まとめて数えると、アカウントの確認だけで埋まって検索が「未確認」のまま残っていた)
+    const log = nuReq[name] || (nuReq[name] = []);
+    while (log.length && now - log[0] > 60e3) log.shift();
+    if (log.length >= 30) throw new Error('RATE');
+    log.push(now);
+    if (nuPause[name]) nuPause[name] = now + 25e3; // 制限の後の1件目。結果が分かるまで、ほかは待たせる
+    if (name === 'UserByScreenName') sbNote();
+    const rid = ++nuRid;
+    const d = await new Promise((res) => {
+      nuWait.set(rid, res);
+      setTimeout(() => { if (nuWait.delete(rid)) res({ err: 'TIMEOUT' }); }, 25000);
+      document.dispatchEvent(new CustomEvent('xdt-nu-q', { detail: JSON.stringify({ rid, id: op.id, name, pv: op.pv, vars }) }));
+    });
+    const stale = nuStale.has(name) && nuOps[name] === op;
+    if (d.err) {
+      if (/\b429\b|rate.?limit/i.test(d.err)) { nuPause[name] = Date.now() + 5 * 60e3; sbPut({ p: { [name]: nuPause[name] } }); throw new Error('PAUSED'); }
+      if (/persisted|not.?found|\b404\b/i.test(d.err) || (stale && d.err !== 'TIMEOUT' && d.err !== 'NO_ENV')) { delete nuOps[name]; nuStale.delete(name); } // 番号が古い(X が新しくなった)
+      throw new Error(d.err === 'TIMEOUT' || d.err === 'NO_ENV' ? 'TIMEOUT' : 'HTTP ' + d.err);
+    }
+    if (!(d.keys || []).length) { if (stale) { delete nuOps[name]; nuStale.delete(name); } throw new Error('HTTP ' + ((d.errs || [])[0] || 'empty')); }
+    nuStale.delete(name);
+    if (nuPause[name]) { delete nuPause[name]; sbPut({ p: { [name]: 0 } }); }
+    const auth = name === 'UserByScreenName';
+    const cursor = d.cursor || null;
+    (d.users || []).forEach((o) => {
+      ingestAuth = auth;
+      try { ingestUser(o); } finally { ingestAuth = false; }
+      const n = auth && ((o.core && o.core.screen_name) || (o.legacy && o.legacy.screen_name)), r = n && users.get(String(n).toLowerCase());
+      // 印が無い人には false と空文字が返る。項目そのものが無いのは簡易版の返事なので、「設定なし」と決めつけない
+      // (以前はここで決めつけて、印のある人まで「なし」にしていた)
+      const known = typeof o.possibly_sensitive === 'boolean';
+      if (r && known) {
+        const it = o.profile_interstitial_type;
+        r.possiblySensitive = o.possibly_sensitive;
+        if (it) r.interstitial = it; else delete r.interstitial;
+        sbPut({ r: { [sbKey('ac:' + r.name.toLowerCase())]: { ts: Date.now(), p: r.possiblySensitive, i: r.interstitial || undefined } } });
+      }
+      if (r && known) { r.psAuth = Date.now(); keep.o.u[r.name.toLowerCase()] = { p: r.possiblySensitive, i: r.interstitial || undefined, a: r.psAuth }; keep.touch(); }
+    });
+    if (auth) (d.users || []).forEach((o) => nuKnown.add(String((o.core && o.core.screen_name) || (o.legacy && o.legacy.screen_name) || '').toLowerCase()));
+    const names = new Set((d.users || []).map((o) => String((o.core && o.core.screen_name) || (o.legacy && o.legacy.screen_name) || '').toLowerCase()));
+    const arr = [];
+    (d.tweets || []).forEach((t) => walk(t, { op: name, meta: null, vis: null, collect: arr }, 0));
+    XDT.schedule();
+    // tops = 一覧に並ぶポストそのもの(arr には、その中で引用されたポストも入る)
+    return { arr, tops: new Set((d.tweets || []).map((t) => String(t.rest_id || (t.tweet && t.tweet.rest_id) || ''))), keys: d.keys, errs: d.errs || [], names, cursor };
+  };
+
   const collect = (data) => { const arr = []; walk(data, { op: 'SearchTimeline', meta: null, vis: null, collect: arr }, 0); return arr; };
 
   // プロフィール/所在地データが無いとき、公式テンプレで自前取得
-  const ensuring = new Set();
-  XDT.ensureUser = async (name) => {
-    const k = name.toLowerCase();
-    if (ensuring.has(k)) return;
+  const ensuring = new Set(), nuUserAt = new Map();
+  // opt.force: 押して確認(間隔と回数を気にせず取り直す)  opt.pri: プロフィールを開いたとき(回数だけ気にしない)
+  XDT.ensureUser = async (name, opt) => {
+    const k = name.toLowerCase(), force = !!(opt && opt.force);
+    if (!force && (ensuring.has(k) || Date.now() - (nuUserAt.get(k) || 0) < 30 * 60e3)) return;
     ensuring.add(k);
     try {
+      if (XDT.newUi()) {
+        nuUserAt.set(k, Date.now() - 25 * 60e3); // 失敗したら5分後まで再試行しない
+        if (!force) {
+          const d = await sbGet(), s = d && d.r[sbKey('ac:' + k)]; // ほかのタブや再読み込みの前に分かった印があれば、それを使う
+          if (s && Date.now() - s.ts < AC_TTL && users.get(k)) {
+            ingestAuth = true;
+            try { const u = upsertUser({ name: users.get(k).name || name, possiblySensitive: s.p, interstitial: s.i }); if (!s.i) delete u.interstitial; u.psAuth = s.ts; } finally { ingestAuth = false; }
+            nuUserAt.set(k, Date.now());
+            XDT.schedule();
+            return;
+          }
+          if (!(opt && opt.pri) && sbLeft() <= 0) throw new Error('RATE');
+        }
+        // withIdentity: true でないと、センシティブ設定・プロフィールの警告の入っていない簡易版が返る(実物で確認)
+        const r = await XDT.nuQuery('UserByScreenName', { screenName: name, withIdentity: true });
+        nuUserAt.set(k, Date.now());
+        return !r.errs.length && !r.names.has(k) ? 'none' : undefined; // none: その名前のアカウントが無い(IDの変更・凍結など)
+      }
       const tpl = await getTemplate('UserByScreenName');
       if (tpl) {
         const j = await gqlCall('UserByScreenName', Object.assign({ withSafetyModeUserFields: true }, tpl.variables || {}, { screen_name: name }), tpl);
         walk(j, { op: 'UserByScreenName', meta: null, vis: null, collect: null }, 0);
         XDT.schedule();
       }
-    } catch (e) {} finally { setTimeout(() => ensuring.delete(k), 30000); }
+    } catch (e) {
+      if (XDT.newUi() && /^(RATE|PAUSED|TIMEOUT|NO_TEMPLATE)$/.test(e && e.message)) { nuUserAt.delete(k); ensuring.delete(k); return false; } // 順番待ち・一時的な失敗。呼んだ側が少しあとで頼み直す
+    } finally { setTimeout(() => ensuring.delete(k), 30000); }
   };
+  // 新しいUI: タイムラインのデータに無い数(ブックマーク数など)を、ポスト1件の問い合わせで補う。
+  // 番号はポストの詳細画面で X が使ったもの(CachedFocalTweetQuery / TweetDetail)が分かっているときだけ使う
+  const nuTweetAt = new Map();
+  XDT.ensureTweet = async (id) => {
+    if (!XDT.newUi() || nuTweetAt.has(id)) return;
+    nuTweetAt.set(id, Date.now());
+    if (nuTweetAt.size > 2000) nuTweetAt.clear();
+    try {
+      await nuLoad();
+      if (!nuOps.CachedFocalTweetQuery && !nuOps.TweetResultByRestId) await nuScan();
+      if (nuOps.CachedFocalTweetQuery) await XDT.nuQuery('CachedFocalTweetQuery', { restId: id, withFocalTweet: true, withImmersiveTweet: false });
+      else if (nuOps.TweetResultByRestId) await XDT.nuQuery('TweetResultByRestId', { restId: id, withFocalTweet: true });
+    } catch (e) { if (/^(RATE|PAUSED)$/.test(e && e.message)) nuTweetAt.delete(id); }
+  };
+  XDT.canEnsureTweet = () => !!(nuOps.CachedFocalTweetQuery || nuOps.TweetResultByRestId) || !nuScanned;
   const aboutTried = new Set();
   XDT.ensureAbout = async (name) => {
     const k = name.toLowerCase();
@@ -686,6 +896,30 @@
 
   // プロフィールのメディア一覧(画像+動画)をXのUserMediaで取得(テンプレートはXの通信から取得)
   XDT.loadMedia = async (name, cursor) => {
+    if (XDT.newUi()) {
+      if (S.safeMode) throw new Error('SAFE');
+      await nuLoad();
+      const ops = Object.keys(nuOps).filter((n) => /^User\w*(Photo|Video|Media)\w*Timeline$/.test(n)).sort((a, b) => (/Photo/.test(a) ? -1 : 0) - (/Photo/.test(b) ? -1 : 0));
+      if (!ops.length) throw new Error('NO_TEMPLATE');
+      // 続きの位置は問い合わせごとに持つ(null = 最後まで読んだ)
+      let cur = {};
+      try { cur = cursor ? JSON.parse(cursor) : {}; } catch (e) { cur = {}; }
+      const out = [], next = {};
+      let more = false;
+      for (const op of ops) {
+        if (cursor && cur[op] === undefined) continue; // 前回までに無かった問い合わせ(途中から増えたもの)は使わない
+        if (cur[op] === null) { next[op] = null; continue; }
+        const v = { screenName: name, count: 40 };
+        if (cur[op]) v.cursor = cur[op];
+        const r = await withTimeout(XDT.nuQuery(op, v), 20000);
+        const mine = r.arr.filter((t) => authorOf(t).toLowerCase() === name.toLowerCase() && t.media && t.media.length && !t.rt);
+        out.push(...mine);
+        next[op] = r.cursor && mine.length ? r.cursor : null;
+        if (next[op]) more = true;
+      }
+      const seen = new Set();
+      return { tweets: out.filter((t) => !seen.has(t.id) && seen.add(t.id)).sort((a, b) => (BigInt(b.id) > BigInt(a.id) ? 1 : -1)), next: more ? JSON.stringify(next) : null };
+    }
     const u = users.get(name.toLowerCase());
     if (!u || !u.id) throw new Error('NO_USER');
     const tpl = templates.UserMedia || (await withTimeout(getTemplate('UserMedia'), 12000));
@@ -710,14 +944,43 @@
       f.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;height:800px;border:0;opacity:0;pointer-events:none';
       const done = (fn, v) => { clearTimeout(t); window.removeEventListener('message', on); f.remove(); fn(v); };
       const on = (e) => { const d = e.data; if (e.source === f.contentWindow && d && d.__xdtHelper) done(resolve, d); };
-      const t = setTimeout(() => done(reject, new Error('HELPER_TIMEOUT')), 12000);
+      const t = setTimeout(() => done(reject, new Error('HELPER_TIMEOUT')), XDT.newUi() ? 25000 : 12000);
       window.addEventListener('message', on);
       document.body.appendChild(f);
     });
   }
-  let apiBroken = 0;
+  let apiBroken = 0, sbHitAt = 0; // sbHitAt: 検索でポストが返ってきた最後の時刻
   async function searchAny(rawQuery, allowFrame) {
     const url = `${location.origin}/search?q=${encodeURIComponent(rawQuery)}&src=typed_query&f=live`;
+    if (XDT.newUi()) {
+      const nq = async () => {
+        const r = await XDT.nuQuery('SearchByRawQuery', { rawQuery, count: 20, querySource: 'typed_query', product: 'Latest', withMediaGridTweet: false });
+        if (r.keys.indexOf('search_by_raw_query') === -1) throw new Error('SHAPE');
+        // 引用されただけの人を「検索に出ている」と数えない
+        const hit = r.arr.filter((t) => r.tops.has(String(t.id)));
+        // 返事に一部エラーがあって0件のときや、ポストは届いたのに読み取れないときは、「出ない」と決めつけない
+        if (!hit.length && r.errs.length) throw new Error('HTTP ' + r.errs[0]);
+        if (!hit.length && r.arr.length) throw new Error('SHAPE');
+        if (hit.length) sbHitAt = Date.now();
+        return { ids: hit.map((t) => t.id), authors: hit.map(authorOf), url };
+      };
+      try { return await nq(); } catch (e) {
+        if (/^(SAFE|PAUSED|RATE)$/.test(e.message)) throw e;
+        // 検索の番号がまだ分からない(初めて・X が新しくなった)ときは、内部の検索画面を1回だけ開いて番号を拾う(その検索の結果もそのまま使う)。
+        // 同時に頼まれた分は、拾い終わるのを待ってから問い合わせる。拾えなかったときは5分あけて試す
+        if (e.message === 'NO_TEMPLATE' && !S.safeMode) {
+          if (!nuLearnP && Date.now() - nuLearnAt > 60e3) {
+            nuLearnAt = Date.now();
+            nuLearnP = viaIframe(rawQuery).then((d) => { if (d.ops) XDT.noteOps(d.ops); return d; }).finally(() => { nuLearnP = null; });
+            const d = await nuLearnP.catch(() => null);
+            if (d) return { ids: d.ids || [], authors: d.authors || [], url };
+          } else if (nuLearnP) {
+            await nuLearnP.catch(() => null);
+            if (nuOps.SearchByRawQuery) { try { return await nq(); } catch (e2) { if (/^(SAFE|PAUSED|RATE)$/.test(e2.message)) throw e2; } }
+          }
+        }
+      }
+    }
     if (Date.now() - apiBroken > 10 * 60e3) {
       try {
         const tpl = await getTemplate('SearchTimeline');
@@ -729,6 +992,7 @@
     if (!allowFrame || S.safeMode) throw new Error('NO_API');
     const d = await viaIframe(rawQuery);
     if (d.tpl) templates.SearchTimeline = d.tpl;
+    if (d.ops) XDT.noteOps(d.ops);
     return { ids: d.ids || [], authors: d.authors || [], url };
   }
 
@@ -764,7 +1028,6 @@
     viewerCfg = { hideSensitive: null };
     return viewerCfg;
   }
-  const flaggedAccount = (u) => !!(u && (u.possiblySensitive === true || (u.interstitial && /sensitive|offensive/.test(u.interstitial))));
 
   XDT.checkSuggest = async (name) => {
     const lower = name.toLowerCase(), u = users.get(lower);
@@ -796,32 +1059,110 @@
     return id || null;
   };
 
-  XDT.checkSearchBan = async (name, allowFrame) => {
-    const lower = name.toLowerCase(), u = users.get(lower), self = isSelf(name);
-    if (u && u.protected) return { state: 'unk', value: '非公開', skip: true, detail: '非公開アカウントです' };
-    const seen = searchSeen.get(lower);
-    const recent = recentIdsBy(name, 3);
-    if (seen && Date.now() - seen.ts < 10 * 60e3 && seen.found > 0) return { state: 'ok', value: 'なし', detail: `直近のFrom検索で ${seen.found} 件ヒット`, url: `${location.origin}/search?q=${encodeURIComponent('from:@' + name)}&f=live` };
-    const r = await searchAny('from:' + name, allowFrame);
-    lastFrom.set(lower, r);
-    const found = r.authors.filter((a) => a.toLowerCase() === lower).length;
-    const hit = recent.length ? recent.some((id) => r.ids.includes(id)) : found > 0;
-    if (found > 0 || hit) {
-      if (self && recent.length) {
-        // 自分視点では出てしまうため、セーフサーチ視点(未成年/ログアウト等と同等)でも出るかを確認
-        try {
-          const s = await searchAny(`from:${name} filter:safe`, allowFrame);
-          if (!recent.some((id) => s.ids.includes(id))) return { state: 'bad', value: 'あり', url: r.url, detail: '通常検索には出ますが、セーフサーチ視点(未成年/年齢未設定/ログアウト)では出ません(センシティブ関連ラベルの可能性)' };
-        } catch (e) {}
-      }
-      return { state: 'ok', value: 'なし', url: r.url, detail: `from:@${name} でヒット(${found}件)` };
+  // 「検索に出ない」と決める前の確かめ。検索に出ない理由がほかにあれば、その結果を返す(無ければ null)
+  let sbCtl = null;
+  const sbDoubt = async (name, t0) => {
+    const k = name.toLowerCase(), out = (detail) => ({ state: 'unk', value: '対象外', drop: true, detail });
+    if (XDT.newUi() && !nuKnown.has(k)) {
+      const e = await XDT.ensureUser(name, { force: true });
+      if (e === 'none') return out('この名前のアカウントが見つかりません(IDの変更・凍結など)');
+      if (e === false) return { state: 'unk', value: '未確認', skip: true, detail: 'アカウントの情報を確かめられませんでした(少しあとで自動で確認し直します)' };
     }
-    if (!recent.length && !(u && u.statuses > 0 && found > 0)) return { state: 'unk', value: '不明', url: r.url, detail: '最近のポストが読み込まれていないため判定できません(ポストを表示してから再確認)' };
+    const u = users.get(k) || {};
+    if (u.protected) return { state: 'unk', value: '非公開', skip: true, detail: '非公開アカウントです' };
+    if (u.unavailable) return out('アカウントが利用できない状態です(凍結・停止など)');
+    if (u.blockedBy === true || u.blocking === true || u.muting === true) return out('ブロック・ミュートの関係があると検索に出ないことがあるため、判定できません');
+    // 検索そのものが空を返しているだけではないかを、必ずポストがある言葉で確かめる(この人を確かめ始めたあとに、ほかの検索で結果が返っていれば省く)
+    if (sbHitAt < t0) {
+      if (!sbCtl) sbCtl = searchAny('the', true).finally(() => { sbCtl = null; });
+      if (!(await sbCtl).ids.length) throw new Error('EMPTY');
+    }
+    return null;
+  };
+  // From検索に出るか(検索Ban)。X の検索は、出ている人でも一時的に0件を返すことがある(実物で確認)。
+  // そのため1回の0件では決めず、SC_GAP あけて2回とも0件のときだけ「出ない」とする。一度でも出たら、すぐ「出る」に戻す。
+  const SC_OK = 6 * 60 * 60e3, SC_GAP = 90e3, SC_MAX = 30; // SC_MAX: 自動の検索は15分にこの回数まで(X の上限は50回ほど。使う人の分を残す)
+  const scWant = new Map(), scOne = new Set();
+  let scBusy = false, scT = 0, scStop = 0;
+  const scPut = (k, v) => { v.ts = Date.now(); sc.set(k, v); sbPut({ r: { [sbKey('sc:' + k)]: v } }); XDT.schedule(); };
+  const scNote = () => { scLog.push(Date.now()); sbPut({ s: [Date.now()] }); };
+  XDT.searchState = (name) => sc.get(String(name || '').toLowerCase());
+  XDT.searchHit = (name) => {
+    const k = String(name).toLowerCase(), e = sc.get(k);
+    scWant.delete(k); scOne.delete(k);
+    if (!(e && e.s === 'ok' && Date.now() - e.ts < 10 * 60e3)) scPut(k, { s: 'ok', due: Date.now() + SC_OK });
+  };
+  const scZero = async (name, t0) => {
+    const k = name.toLowerCase(), e = sc.get(k) || {}, now = Date.now(), min = 60e3;
+    if (e.s === 'bad') return scPut(k, { s: 'bad', z: e.z, n: e.n + 1, due: now + 60 * min });
+    const recent = recentIdsBy(name, 20), u = users.get(k) || {};
+    if (!recent.length) return scPut(k, { s: 'na', why: '最近のポストがまだ読み込まれていません', due: now + min });
+    if (!(u.statuses >= 20) && !recent.some((id) => now - XDT.snowTime(id) > 60 * min)) return scPut(k, { s: 'na', why: '投稿してすぐは、まだ検索に載っていないことがあります', due: now + 15 * min });
+    if (e.s !== 'z1') {
+      scPut(k, { s: 'z1', z: now, due: now + SC_GAP });
+      setTimeout(() => XDT.wantSearch(name, true), SC_GAP + 500);
+      return;
+    }
+    if (now < e.due) return;
+    const d = await sbDoubt(name, t0);
+    if (d) return scPut(k, { s: 'na', why: d.detail, due: now + (d.drop ? 60 : 5) * min });
     const cfg = await viewerSettings();
-    if (flaggedAccount(u) && cfg.hideSensitive === true) return { state: 'warn', value: '設定影響', url: r.url, detail: 'あなたの「センシティブな内容を表示しない」設定の影響で出ていない可能性があります' };
-    if (self) return { state: 'warn', value: '要確認', url: r.url, detail: '自分視点でヒットしません(自分の検索は不安定です。Under the Hood も確認してください)' };
-    if (u && u.following === true) return { state: 'warn', value: '参考', url: r.url, detail: 'フォロー中のためフォロワー視点です。ヒットしません(検索Banの可能性)' };
-    return { state: 'bad', value: 'あり', url: r.url, detail: `from:@${name} でヒットしません(検索Ban・投稿が古い場合も同じ結果になります)` };
+    if (cfg.hideSensitive === true && recent.every((id) => sensOf(tweets.get(id)))) return scPut(k, { s: 'na', why: 'あなたの「センシティブな内容を表示しない」設定の影響で出ていない可能性があります', due: now + 60 * min });
+    scPut(k, { s: 'bad', z: e.z, n: 2, due: now + 5 * min });
+  };
+  // 検索で確かめなくてよい人(印があって「疑い」に決まっている人・検索に出ないのが普通の人)
+  const scSkip = (k) => { const u = users.get(k) || {}; return !!(u.protected || u.unavailable || u.blockedBy === true || u.blocking === true || u.muting === true || XDT.shadowMarks(u).length); };
+  const scKick = (ms) => { if (scBusy || scT) return; scT = setTimeout(() => { scT = 0; scPump(); }, ms || 900); };
+  XDT.wantSearch = (name, force) => {
+    if (S.safeMode || !(S.autoProfileCheck || force)) return;
+    const k = name.toLowerCase(), e = sc.get(k);
+    if (scWant.has(k) || (e && Date.now() < e.due) || scSkip(k)) return;
+    if (scWant.size >= 40) { const o = scWant.keys().next().value; scWant.delete(o); scOne.delete(o); } // 通り過ぎた人より、今画面にいる人を先に
+    scWant.set(k, { name, at: Date.now() });
+    scKick();
+  };
+  async function scPump() {
+    if (scBusy || !scWant.size || S.safeMode) return;
+    if (document.hidden) return scKick(5000);
+    if (Date.now() < scStop) return scKick(scStop - Date.now() + 100);
+    scBusy = true;
+    let wait = 900;
+    try {
+      await sbGet(); // ほかのタブや再読み込みの前に分かった結果を使う
+      const now = Date.now();
+      scWant.forEach((w, k) => { const e = sc.get(k); if ((e && now < e.due) || scSkip(k)) { scWant.delete(k); scOne.delete(k); } });
+      XDT.schedule();
+      if (scLog.filter((t) => now - t < 15 * 60e3).length >= SC_MAX) { wait = 30e3; return; }
+      // 印の問い合わせを先に待つ(印のある人は検索しなくてよい)
+      const ready = Array.from(scWant).filter(([k, w]) => !XDT.newUi() || (users.get(k) || {}).psAuth || now - w.at > 20e3);
+      if (!ready.length) { wait = 2000; return; }
+      // 初めての人は5人まとめて検索する。出た人は「出る」で決まり。出なかった人は1人ずつ確かめる(件数の多い人に押し出されただけのことがある)
+      const one = ready.filter(([k]) => scOne.has(k) || (sc.get(k) && sc.get(k).s !== 'ok'));
+      const set = one.length ? one.slice(0, 1) : ready.slice(0, 5), t0 = Date.now();
+      scNote();
+      const r = await withTimeout(searchAny(set.map(([, w]) => 'from:' + w.name).join(' OR '), false), 45000);
+      if (r.ids.length) sbHitAt = Date.now();
+      const got = new Set(r.authors.map((a) => String(a).toLowerCase()));
+      for (const [k, w] of set) {
+        if (got.has(k)) XDT.searchHit(w.name);
+        else if (set.length > 1) scOne.add(k);
+        else { scWant.delete(k); scOne.delete(k); await scZero(w.name, t0); }
+      }
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      stats.lastErr = m;
+      scStop = Date.now() + (m === 'RATE' ? 15e3 : m === 'NO_API' ? 5 * 60e3 : 60e3);
+    } finally { scBusy = false; if (scWant.size) scKick(wait); }
+  }
+  // シャドウバンの欄を押したとき: アカウントの印を取り直し、From検索もその場で確かめる
+  XDT.checkSearchBan = async (name) => {
+    const k = name.toLowerCase(), t0 = Date.now();
+    if ((users.get(k) || {}).protected) return { state: 'unk', value: '非公開', skip: true, detail: '非公開アカウントです' };
+    scNote();
+    const r = await searchAny('from:' + name, true);
+    if (r.ids.length) sbHitAt = Date.now();
+    if (r.authors.some((a) => String(a).toLowerCase() === k)) XDT.searchHit(name); else await scZero(name, t0);
+    return { state: 'ok', value: '', detail: '' };
   };
 
   XDT.tweetSearchQuery = (id, author) => `from:${author} since_id:${BigInt(id) - 1n} max_id:${id}`;
@@ -849,25 +1190,31 @@
   const errResult = (e) => {
     const msg = String((e && e.message) || e);
     stats.lastErr = msg;
-    if (msg === 'TIMEOUT' || msg === 'AbortError' || /aborted/i.test(msg)) return { state: 'unk', value: '不明', detail: '確認がタイムアウトしました(クリックで再確認)' };
-    if (/^(SAFE|PAUSED|RATE|NO_API)$/.test(msg)) return { state: 'unk', value: '不明', skip: true, detail: msg === 'SAFE' ? 'セーフモード中は自動通信を停止しています' : '通信を抑制中です(Xの制限回避)' };
-    if (msg === 'HELPER_TIMEOUT') return { state: 'unk', value: '不明', detail: '内部の検索確認がタイムアウトしました' };
-    return { state: 'unk', value: '不明', detail: 'エラー: ' + msg + '(レート制限/仕様変更の可能性)' };
+    if (XDT.newUi() && (msg === 'PAUSED')) {
+      return { state: 'unk', value: '未確認', skip: true, detail: 'X の検索の回数制限に達しました。少し待ってから押してください' };
+    }
+    if (msg === 'TIMEOUT' || msg === 'AbortError' || /aborted/i.test(msg)) return { state: 'unk', value: '不明', fail: true, detail: '確認がタイムアウトしました(クリックで再確認)' };
+    if (msg === 'RATE' && XDT.newUi()) return { state: 'unk', value: '未確認', skip: true, detail: '確認の順番待ちです(1分に30回までにしています。少しあとで自動で確認します)' };
+    if (msg === 'EMPTY') return { state: 'unk', value: '未確認', skip: true, retry: Date.now() + 5 * 60e3, detail: 'X の検索が一時的に結果を返していません(5分ほどあとで自動で確認し直します)' };
+    if (msg === 'NO_API' && XDT.newUi()) return { state: 'unk', value: '未確認', skip: true, detail: 'From検索の準備中です(少しあとで自動で確認します。押すとすぐ確認します)' };
+    if (/^(SAFE|PAUSED|RATE|NO_API)$/.test(msg)) return { state: 'unk', value: '不明', skip: true, detail: msg === 'SAFE' ? 'セーフモード中は自動通信を停止しています' : msg === 'PAUSED' ? 'X から「回数が多すぎる」と返されたため、15分ほど確認を止めています' : '通信を抑制中です(Xの制限回避)' };
+    if (msg === 'HELPER_TIMEOUT') return { state: 'unk', value: '不明', fail: true, detail: '内部の検索確認がタイムアウトしました' };
+    return { state: 'unk', value: '不明', fail: true, detail: 'エラー: ' + msg + '(レート制限/仕様変更の可能性)' };
   };
 
   // 結果キー: 'ps:name'(検索Ban) 'pg:name'(サジェストバン) 't:id'(ポスト検索)
-  XDT.run = async (key, fn) => {
+  XDT.run = async (key, fn, force, direct) => {
     const cur = results.get(key);
     if (cur && cur.running) return;
-    results.set(key, { running: true, prev: cur });
+    results.set(key, { running: true, prev: cur, force: !!force });
     XDT.schedule();
     let r;
-    try { r = await queued(() => withTimeout(fn(), 45000)); } catch (e) { r = errResult(e); }
+    try { r = await (direct ? withTimeout(fn(), 90000) : queued(() => withTimeout(fn(), 45000))); } catch (e) { r = errResult(e); }
     r.ts = Date.now();
     results.set(key, r);
     XDT.schedule();
   };
-  XDT.runSearchBan = (name, force) => { const c = results.get('ps:' + name.toLowerCase()); if (c && !c.running && !force && Date.now() - c.ts < 10 * 60e3) return; return XDT.run('ps:' + name.toLowerCase(), () => XDT.checkSearchBan(name, force).then((x) => { const r = lastFrom.get(name.toLowerCase()); if (r && x) x.ids = r.ids; return x; })); };
+  XDT.runSearchBan = (name) => XDT.run('ps:' + name.toLowerCase(), async () => { await XDT.ensureUser(name, { force: true }); return XDT.checkSearchBan(name); }, true, XDT.newUi());
   XDT.runSuggestBan = (name, force) => { const c = results.get('pg:' + name.toLowerCase()); if (c && !c.running && !force && Date.now() - c.ts < 10 * 60e3) return; return XDT.run('pg:' + name.toLowerCase(), () => XDT.checkSuggest(name)); };
   XDT.runTweetSearch = (id, author, manual) => XDT.run('t:' + id, () => XDT.checkTweetSearch(id, author, manual));
 
@@ -901,6 +1248,16 @@
     return ratio > XDT.NEG_DEMOTE.ratio ? { ratio, like: c.like, repost: c.repost } : null;
   };
   // 検索Ban / サジェストバン を統合した総合状態(プロフィール・ポスト共通): [state, value, title]
+  // シャドウバンの判定に使う印(X がアカウントに付けているもの)。Shadowban Scanner・Shadowban Checker F と同じ基準。
+  // もう1つの材料は From検索に出るか(XDT.searchState)。サジェスト・直近のポストのセンシティブ率は使わない
+  XDT.shadowMarks = (u) => {
+    const r = [];
+    if (!u) return r;
+    if (u.possiblySensitive === true) r.push('センシティブなアカウントと判定されています');
+    if (u.interstitial && INTERSTITIAL_JA[u.interstitial]) r.push(INTERSTITIAL_JA[u.interstitial]);
+    if (u.gradAccess === false) r.push('段階的な利用制限(リーチ制限の可能性)');
+    return r;
+  };
   XDT.accountFlags = (u) => {
     const r = [];
     if (!u) return r;

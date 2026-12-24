@@ -339,6 +339,7 @@ function diag() {
     if (!tabs || !tabs[0]) { el.textContent = 'タブなし'; return; }
     chrome.tabs.sendMessage(tabs[0].id, { type: 'diag' }, (r) => {
       if (chrome.runtime.lastError || !r) { el.textContent = 'Xのタブを開いて確認してください'; return; }
+      chrome.storage.sync.get({ safeMode: false }, (o) => { const w = $('#safeWarn'); if (w) w.hidden = !o.safeMode; });
       el.textContent = `API ${r.api} / React ${r.react} / ユーザー ${r.users} / ポスト ${r.tweets} / エラー ${r.err}${r.lastErr ? ' (' + r.lastErr + ')' : ''}${r.me && r.me.id ? ' / ログイン中: ' + (meScreenName(r.me, _idMap) ? '@' + meScreenName(r.me, _idMap) : 'ID ' + r.me.id) : ' / ログイン中: 未取得'}`;
     });
   });
@@ -724,9 +725,40 @@ if ($('#statAdd')) $('#statAdd').addEventListener('click', () => { const m = (($
 renderStats();
 setInterval(renderStats, 1500);
 
+/* ---- ドキュメントへの自動保存(設定は data.html、保存は docsync.js) ---- */
+function renderDoc(s) {
+  s = s || {};
+  const ok = typeof window.showDirectoryPicker === 'function' && !!chrome.offscreen; // Firefox などには無い機能
+  $('#docBox').hidden = !ok;
+  const stop = !!(s.on && s.need), card = $('#docCard');
+  card.hidden = !ok || (s.on ? !stop : !!s.hide);
+  card.classList.toggle('stop', stop);
+  $('#docTitle').textContent = stop ? 'ドキュメントへの自動保存が止まっています' : '設定と記録を、ドキュメントのフォルダに自動で保存できます';
+  card.dataset.need = stop ? s.need : '';
+  $('#docGo').textContent = !stop ? '設定する' : s.need === 'prompt' ? '許可して再開' : '確認する';
+  $('#docHide').hidden = stop;
+  $('#docInfo').textContent = !s.on ? '保存先は未設定です' : stop ? '止まっています' : '自動で保存しています';
+}
+const getDoc = (cb) => chrome.storage.local.get('docState', (v) => cb((v && v.docState) || {}));
+getDoc(renderDoc);
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.docState) renderDoc(ch.docState.newValue); });
+const openData = () => chrome.tabs.create({ url: chrome.runtime.getURL('data.html') });
+$('#docOpen').addEventListener('click', openData);
+// 許可が切れて止まっただけなら、ここで許可し直して保存を再開する。だめなときは設定の画面を開く
+$('#docGo').addEventListener('click', async () => {
+  if ($('#docCard').dataset.need !== 'prompt') { openData(); return; }
+  try {
+    const v = await window.XDOC.loadRoot();
+    if (v && (await v.root.requestPermission({ mode: 'readwrite' })) === 'granted') { chrome.runtime.sendMessage({ type: 'docNow' }, () => void chrome.runtime.lastError); return; }
+  } catch (e) {}
+  openData();
+});
+$('#docHide').addEventListener('click', () => getDoc((s) => chrome.storage.local.set({ docState: Object.assign(s, { hide: true }) })));
+
 /* ---- データのバックアップ(エクスポート/インポート) ---- */
 if ($('#expBtn')) $('#expBtn').addEventListener('click', () => {
   chrome.storage.sync.get(null, (sync) => chrome.storage.local.get(null, (local) => {
+    delete local.docState; // 保存先はこのブラウザだけの情報なので含めない
     const data = { _app: 'x-customize-utility', _ver: 1, _at: new Date().toISOString(), sync, local };
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
     const url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -743,6 +775,7 @@ if ($('#impFile')) $('#impFile').addEventListener('change', (e) => {
     try {
       const d = JSON.parse(r.result);
       if (!d || (d._app !== 'x-customize-utility' && d._app !== 'x-assist-toolkit') || typeof d.sync !== 'object') throw new Error('このツールのバックアップではありません');
+      if (d.local) delete d.local.docState;
       chrome.storage.sync.set(d.sync, () => chrome.storage.local.set(d.local || {}, () => { if ($('#backupInfo')) $('#backupInfo').textContent = '読み込みました。Xのタブを再読み込みすると反映されます。'; e.target.value = ''; }));
     } catch (err) { if ($('#backupInfo')) $('#backupInfo').textContent = '読み込みに失敗: ' + err.message; }
   };

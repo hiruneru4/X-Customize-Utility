@@ -1,7 +1,25 @@
 // 中継用サービスワーカー: JSバンドル取得(CORS回避) / メディア保存
+if (typeof importScripts === 'function') importScripts('docstore.js', 'docsync.js'); // ドキュメントへの自動保存(Firefox には無い機能なので読み込まない)
 const safe = (s) => String(s).replace(/[\\:*?"<>|]/g, '_');
+// シャドウバンの確認結果・X の回数制限・検索した時刻を、開いているタブの間で共有する(同じ人を何度も確認して、X の回数制限に掛からないように)。
+// storage.session はメモリの中だけで、ブラウザを閉じると消える。確認結果は24時間・1000件まで、時刻は15分まで
+let sbQ = Promise.resolve();
+const sbShare = (put) => (sbQ = sbQ.then(async () => {
+  const now = Date.now(), v = (await chrome.storage.session.get('sb')).sb || {}, o = { r: v.r || {}, p: v.p || {}, q: v.q || [], s: v.s || [] };
+  Object.keys(o.r).forEach((k) => { if (!(now - o.r[k].ts < 24 * 60 * 60e3)) delete o.r[k]; });
+  Object.keys(o.p).forEach((k) => { if (!(o.p[k] > now)) delete o.p[k]; });
+  o.q = o.q.filter((t) => now - t < 15 * 60e3);
+  o.s = o.s.filter((t) => now - t < 15 * 60e3);
+  if (!put) return o;
+  Object.assign(o.r, put.r || {}); Object.assign(o.p, put.p || {}); o.q = o.q.concat(put.q || []).slice(-200); o.s = o.s.concat(put.s || []).slice(-200);
+  const ks = Object.keys(o.r);
+  if (ks.length > 1000) ks.sort((a, b) => o.r[a].ts - o.r[b].ts).slice(0, ks.length - 1000).forEach((k) => delete o.r[k]);
+  await chrome.storage.session.set({ sb: o });
+  return o;
+}).catch(() => null));
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
+  if (msg.type === 'sbGet' || msg.type === 'sbPut') { sbShare(msg.type === 'sbPut' ? msg : null).then((o) => sendResponse(o)); return true; }
   if (msg.type === 'fetchText' && /^https:\/\/abs\.twimg\.com\//.test(msg.url || '')) {
     fetch(msg.url).then((r) => r.text()).then((text) => sendResponse({ ok: true, text })).catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;
@@ -75,10 +93,15 @@ const isNewer = (a, b) => { const x = verParts(a), y = verParts(b); for (let i =
 async function setUpdateBadge(info) {
   const show = !!(info && info.available && info.latest !== info.dismissed);
   try {
-    await chrome.action.setBadgeText({ text: show ? 'NEW' : '' });
-    if (show) await chrome.action.setBadgeBackgroundColor({ color: '#1d9bf0' });
+    const d = (await chrome.storage.local.get('docState')).docState || {}, stop = !!(d.on && d.need); // 自動保存が止まっているときは「!」を優先する
+    await chrome.action.setBadgeText({ text: stop ? '!' : show ? 'NEW' : '' });
+    if (stop || show) await chrome.action.setBadgeBackgroundColor({ color: stop ? '#f4212e' : '#1d9bf0' });
   } catch (e) {}
 }
+self.xdtBadge = async () => {
+  const s = await chrome.storage.sync.get({ updateCheck: true, safeMode: false });
+  await setUpdateBadge(s.updateCheck && !s.safeMode ? (await chrome.storage.local.get('update')).update : null);
+};
 async function checkUpdate(manual) {
   const s = await chrome.storage.sync.get({ updateCheck: true, safeMode: false });
   const prev = (await chrome.storage.local.get('update')).update || {};

@@ -145,6 +145,21 @@ a.sensgroup:hover { text-decoration: underline; }
 .upd-t { font-weight: 700; }
 .upd-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
+/* 保存先の設定画面(data.html) */
+body.datapage { width: auto; max-width: 720px; margin: 0 auto; padding: 24px 20px 40px; font-size: 14px; line-height: 1.7; }
+.datapage h1 { font-size: 22px; }
+.datapage h2 { margin: 0 0 6px; font-size: 15px; }
+.datapage p, .datapage ul { margin: 6px 0; }
+.datapage ul { padding-left: 1.3em; }
+.datapage .uthnote { font-size: 12px; }
+.datapage select { flex: 1; min-width: 0; padding: 5px 8px; }
+.datapage [hidden] { display: none; }
+.datapage.busy .btn { opacity: .5; pointer-events: none; }
+.dcard { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; }
+.dmsg { margin: 14px 0; padding: 10px 14px; border: 1px solid #00ba7c; border-radius: 10px; background: rgba(0,186,124,.1); }
+.dmsg.bad { border-color: #f4212e; background: rgba(244,33,46,.1); }
+.upd.stop { border-color: #f4212e; background: rgba(244,33,46,.08); }
+
 /* このツールについて */
 a.btn { display: inline-block; text-decoration: none; line-height: 18px; }
 .about-url { user-select: all; word-break: break-all; margin-top: 2px; }

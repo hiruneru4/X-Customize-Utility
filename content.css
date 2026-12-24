@@ -51,6 +51,7 @@ button.xdt-chip.xdt-appeal .xdt-v { text-decoration: underline; text-underline-o
 .xdt-warn { color: #ff9f0a; background: rgba(255,159,10,.14); }
 .xdt-info { color: #1d9bf0; background: rgba(29,155,240,.12); }
 .xdt-unk  { color: #71767b; background: rgba(128,128,128,.10); }
+.xdt-chip.xdt-busy { opacity: .5; }
 .xdt-chip.xdt-ok .xdt-l, .xdt-chip.xdt-bad .xdt-l, .xdt-chip.xdt-warn .xdt-l, .xdt-chip.xdt-info .xdt-l { color: inherit; }
 .xdt-w1 { min-width: 8.2em; } .xdt-w2 { min-width: 9.4em; } .xdt-w3 { min-width: 10.2em; } .xdt-w4 { min-width: 8em; }
 .xdt-w5 { min-width: 7em; } .xdt-w6 { min-width: 6em; } .xdt-w7 { min-width: 4.8em; } .xdt-w8 { min-width: 4.8em; } .xdt-w9 { min-width: 5.4em; }
@@ -166,7 +167,9 @@ html[data-xdt-hash-line="1"] [data-testid="tweetText"] a[href*="/hashtag/"] { te
 
 /* ===== いいねを星にしたとき、縦線も黄色に連動 ===== */
 /* 新しいUI: いいねの星(アイコンが <use> のとき) */
-svg:has(> .xdt-starp) > use { display: none; }
+svg:has(> .xdt-starp) > :not(.xdt-starp) { display: none; }
+/* 目印の無いいいねボタン(画像を開いた画面など): 押されているときとカーソルを乗せたときだけ金色 */
+html[data-xdt-star="1"] :is(button[aria-pressed="true"]:has(.xdt-starp), button[aria-pressed="true"]:has(.xdt-starp) *, button:has(.xdt-starp):hover, button:has(.xdt-starp):hover *) { color: #ffad1f !important; }
 html[data-xdt-star="1"] article[data-xdt-mark="like"] { box-shadow: inset 3px 0 0 #ffad1f; }
 html[data-xdt-star="1"] article[data-xdt-mark="both"] { box-shadow: inset 3px 0 0 #00ba7c, inset 6px 0 0 #ffad1f; }
 
@@ -402,3 +405,29 @@ html[data-xdt-nu="1"] h1 > button.xdt-copy { position: relative; top: -1px; }
 .xdt-navn-i svg { width: 26px !important; height: 26px !important; }
 /* メニューに足す項目 */
 .xdt-mi.xdt-mi-nu .xdt-mi-i { width: 20px; font-size: 16px; }
+
+/* 画像を開いた画面(新しいUI)の右の欄は狭いので、判定は折り返す */
+[role="dialog"] .xdt-tbadges .xdt-row { flex-wrap: wrap; row-gap: 2px; }
+/* 新しいUI: 名前の横に日時・関係の表示を足すと、X の @ユーザー名 が幅0まで縮み「· ·」だけが残っていた。名前と @ユーザー名 の両方を縮めて省略する */
+html[data-xdt-nu="1"] [data-testid="User-Name"] > span:first-child { flex-shrink: 1 !important; min-width: 4em; }
+html[data-xdt-nu="1"] [data-testid="User-Name"] > span:nth-child(2) { flex-shrink: 1 !important; min-width: 2.5em; }
+/* 日時の枠は縮まない指定なので、狭い欄では名前の上に重なる。名前を先に縮め、それでも足りなければ日時を省略する */
+html[data-xdt-nu="1"] article :has(> [data-testid="User-Name"]) { flex-shrink: 1; min-width: 0; }
+/* 名前と @ユーザー名 は、短いほうを全部出し、残りをもう一方に回す(長い同士なら半分ずつ)。最小の幅を決めると、短い名前の後ろにすき間が空く */
+html[data-xdt-nu="1"] article :has(+ span > a[data-xdt-ui~="time"]) > [data-testid="User-Name"] { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, max-content); justify-content: start; }
+html[data-xdt-nu="1"] article :has(+ span > a[data-xdt-ui~="time"]) > [data-testid="User-Name"] > span { min-width: 0; }
+/* 画像を開いた画面の右の欄: 時間が読めるように @ユーザー名 を省く。ボタンの数が重ならないように、足したブックマーク数も省く */
+html[data-xdt-nu="1"] [role="dialog"] li article :has(> [data-testid="User-Name"]):has(+ span > a[data-xdt-ui~="time"]) [data-testid="User-Name"] > span:nth-child(2) { display: none; }
+html[data-xdt-nu="1"] [role="dialog"] li article .xdt-bmn { display: none; }
+html[data-xdt-nu="1"] article :has(> * > [data-testid="User-Name"]):has(> span > a[data-xdt-ui~="time"]) { flex-grow: 1; } /* 下の % の基準を行の幅にする */
+html[data-xdt-nu="1"] article :has(> [data-testid="User-Name"]) + span { flex-shrink: 0; min-width: 0; max-width: calc(100% - 6.5em); } /* 名前の分を必ず残す。名前の欄に最小の幅を決めると、短い名前の後ろにすき間が空く */
+html[data-xdt-nu="1"] [role="dialog"] li article :has(> [data-testid="User-Name"]) + span { max-width: calc(100% - 4em); }
+html[data-xdt-nu="1"] article :has(> [data-testid="User-Name"]) + span > a[data-xdt-ui~="time"] { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-xdt-nu="1"] article :has(> [data-testid="User-Name"]) + span > .xdt-relb { flex: none; }
+/* ポスト詳細の日時の行: 場所を足すと狭い欄で語の途中で折れるので、項目ごとに折り返す */
+html[data-xdt-nu="1"] :has(> .xdt-loc) { flex-wrap: wrap; }
+html[data-xdt-nu="1"] :has(> .xdt-loc) > * { flex-shrink: 0; white-space: nowrap; }
+html[data-xdt-nu="1"] .xdt-loc { white-space: pre !important; } /* 先頭の空白を残す */
+/* 返信・いいねなどのボタンは見た目より上に6pxほど広く反応する。判定の欄の下側を押すと、そちらが反応していた */
+html[data-xdt-nu="1"] .xdt-tbadges .xdt-chip { position: relative; z-index: 1; }
+html[data-xdt-nu="1"] [data-testid="User-Name"] > span:nth-child(2) a > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
